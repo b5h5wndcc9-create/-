@@ -1,0 +1,75 @@
+# Python runtime and test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environments and secrets
+.venv/
+.venv-deepseek-gateway/
+venv/
+.env
+.env.*
+
+# Re-creatable downloads, build outputs, and logs
+.tools/
+node_modules/
+build/
+dist/
+out/
+*.log
+cloakbrowser-deploy/*profile*/
+
+# Football workflow scratch data
+scripts/cache/
+scripts/tmp_*
+scripts/xhs_match_posts/smoke_test/
+
+# Export bundles are generated delivery artifacts
+football_prediction_package_*/
+football_prediction_package_*.zip
+
+# Other projects and local tooling that share this workspace
+/.claude/
+/analysis_Mooncef_v5/
+/android-cat-pet/
+/cloakbrowser-deploy/
+/xhs-publish-cat-cooling/
+/xhs_cat_*/
+/.venv-deepseek-gateway/
+/moonlight_*
+/xhs_current_screen.png
+/xhs_publish_ready.png
+/CLAUDE_*
+/DEEPSEEK_CLAUDE_CODE_SETUP.md
+/Football_Prediction_Project_Source.txt
+/START_CLAUDE_WITH_DEEPSEEK.cmd
+/START_DEEPSEEK_GATEWAY.cmd
+/start_claude_with_deepseek.ps1
+/start_deepseek_gateway.ps1
+/litellm-deepseek.yaml
+/claude_review_fotmob_pipeline_*/
+/claude_review_fotmob_pipeline_*.zip
+
+# Generated football runs and historical evidence
+/scripts/predictions/
+/scripts/prediction_snapshots/
+/scripts/daily_predictions/
+/scripts/tmp_match_contexts/
+/scripts/xhs_match_posts/
+/scripts/prediction_comparisons/
+/scripts/reviews/
+/scripts/*.latest.*
+/scripts/backtest_*.json
+/scripts/backtest_*.md
+/scripts/tune_production_calibration.json
+/scripts/tune_production_calibration.md
+/scripts/worldcup_team_backgrounds.json
+/scripts/worldcup_team_coverage.json
+/scripts/worldcup_team_coverage.md
+/scripts/xhs_99_account_page.html
+/scripts/xhs_99_account_snapshot.json
+
+# Non-football image-generation utilities kept outside this repository scope
+/scripts/generate_xhs_cat_*.py

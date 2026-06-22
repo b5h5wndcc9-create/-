@@ -1,0 +1,75 @@
+{
+  "note": "Copy to scripts/today_context.latest.json and edit before running. Keep evidence fields truthful; defaults are neutral.",
+  "match": {
+    "fixture_tournament": "WC",
+    "stage": "group",
+    "enable_tournament_adjustment": true,
+    "enable_group_context_adjustment": true
+  },
+  "matches": {
+    "Colombia vs Uzbekistan": {
+      "home": {
+        "motivation_status": "normal",
+        "playstyle": "balanced",
+        "playstyle_confidence": "low",
+        "playstyle_evidence": [],
+        "rest_days": 0
+      },
+      "away": {
+        "motivation_status": "normal",
+        "playstyle": "balanced",
+        "playstyle_confidence": "low",
+        "playstyle_evidence": [],
+        "rest_days": 0
+      }
+    },
+    "Croatia vs England": {
+      "home": {
+        "motivation_status": "normal",
+        "playstyle": "balanced",
+        "playstyle_confidence": "low",
+        "playstyle_evidence": [],
+        "rest_days": 0
+      },
+      "away": {
+        "motivation_status": "normal",
+        "playstyle": "balanced",
+        "playstyle_confidence": "low",
+        "playstyle_evidence": [],
+        "rest_days": 0
+      }
+    },
+    "DR Congo vs Portugal": {
+      "home": {
+        "motivation_status": "normal",
+        "playstyle": "balanced",
+        "playstyle_confidence": "low",
+        "playstyle_evidence": [],
+        "rest_days": 0
+      },
+      "away": {
+        "motivation_status": "normal",
+        "playstyle": "balanced",
+        "playstyle_confidence": "low",
+        "playstyle_evidence": [],
+        "rest_days": 0
+      }
+    },
+    "Ghana vs Panama": {
+      "home": {
+        "motivation_status": "normal",
+        "playstyle": "balanced",
+        "playstyle_confidence": "low",
+        "playstyle_evidence": [],
+        "rest_days": 0
+      },
+      "away": {
+        "motivation_status": "normal",
+        "playstyle": "balanced",
+        "playstyle_confidence": "low",
+        "playstyle_evidence": [],
+        "rest_days": 0
+      }
+    }
+  }
+}

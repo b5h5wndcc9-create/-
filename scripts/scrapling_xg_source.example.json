@@ -1,0 +1,19 @@
+{
+  "authorized": false,
+  "source": "replace-with-reviewed-public-source",
+  "url": "https://example.com/public-team-xg-table",
+  "fetcher": "get",
+  "timeout_seconds": 30,
+  "team_codes": ["EN", "BR"],
+  "team_aliases": {
+    "England": ["England National Team"],
+    "Brazil": ["Brazil National Team"]
+  },
+  "selectors": {
+    "rows": "table.team-xg tbody tr",
+    "team": "td.team::text",
+    "recent_xg_for": "td.xg-for::text",
+    "recent_xg_against": "td.xg-against::text",
+    "recent_xg_matches": "td.matches::text"
+  }
+}

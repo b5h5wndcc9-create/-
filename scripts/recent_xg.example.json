@@ -1,0 +1,17 @@
+{
+  "note": "Latest rolling xG input. Values are per-match averages from a trusted source. Match names can be exact team names, aliases, or use home/away in a manual match file.",
+  "teams": {
+    "Germany": {
+      "recent_xg_for": 2.05,
+      "recent_xg_against": 0.92,
+      "recent_xg_matches": 6,
+      "recent_xg_source": "manual rolling average, last 6 matches"
+    },
+    "Brazil": {
+      "recent_xg_for": 1.88,
+      "recent_xg_against": 0.84,
+      "recent_xg_matches": 6,
+      "recent_xg_source": "manual rolling average, last 6 matches"
+    }
+  }
+}

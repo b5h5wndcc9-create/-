@@ -1,0 +1,13 @@
+{
+  "base_total_goals": 2.55,
+  "home_advantage_elo": 55.0,
+  "mismatch_boost_cap": 0.60,
+  "mismatch_boost_divisor": 800.0,
+  "draw_multiplier": 1.0,
+  "dixon_coles_rho": 0.0,
+  "recent_xg_max_weight": 0.30,
+  "recent_xg_full_sample": 8,
+  "favorite_late_goal_elo_threshold": 140.0,
+  "favorite_late_goal_xg": 0.12,
+  "underdog_consolation_xg": 0.05
+}

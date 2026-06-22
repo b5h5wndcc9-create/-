@@ -1,0 +1,53 @@
+{
+  "note": "Fill recent per-match xG averages from one consistent source before using this file.",
+  "teams": {
+    "Colombia": {
+      "recent_xg_for": null,
+      "recent_xg_against": null,
+      "recent_xg_matches": null,
+      "recent_xg_source": "TODO: source and sample, e.g. last 6 matches from trusted xG source"
+    },
+    "Uzbekistan": {
+      "recent_xg_for": null,
+      "recent_xg_against": null,
+      "recent_xg_matches": null,
+      "recent_xg_source": "TODO: source and sample, e.g. last 6 matches from trusted xG source"
+    },
+    "Croatia": {
+      "recent_xg_for": null,
+      "recent_xg_against": null,
+      "recent_xg_matches": null,
+      "recent_xg_source": "TODO: source and sample, e.g. last 6 matches from trusted xG source"
+    },
+    "England": {
+      "recent_xg_for": null,
+      "recent_xg_against": null,
+      "recent_xg_matches": null,
+      "recent_xg_source": "TODO: source and sample, e.g. last 6 matches from trusted xG source"
+    },
+    "DR Congo": {
+      "recent_xg_for": null,
+      "recent_xg_against": null,
+      "recent_xg_matches": null,
+      "recent_xg_source": "TODO: source and sample, e.g. last 6 matches from trusted xG source"
+    },
+    "Portugal": {
+      "recent_xg_for": null,
+      "recent_xg_against": null,
+      "recent_xg_matches": null,
+      "recent_xg_source": "TODO: source and sample, e.g. last 6 matches from trusted xG source"
+    },
+    "Ghana": {
+      "recent_xg_for": null,
+      "recent_xg_against": null,
+      "recent_xg_matches": null,
+      "recent_xg_source": "TODO: source and sample, e.g. last 6 matches from trusted xG source"
+    },
+    "Panama": {
+      "recent_xg_for": null,
+      "recent_xg_against": null,
+      "recent_xg_matches": null,
+      "recent_xg_source": "TODO: source and sample, e.g. last 6 matches from trusted xG source"
+    }
+  }
+}

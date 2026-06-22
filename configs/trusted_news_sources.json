@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "stale_hours": 72,
+  "official": [
+    "FIFA",
+    "UEFA",
+    "CONMEBOL",
+    "Concacaf",
+    "CAF Online",
+    "Asian Football Confederation",
+    "Oceania Football Confederation",
+    "England Football",
+    "U.S. Soccer",
+    "Canada Soccer",
+    "Football Australia",
+    "France Football Federation",
+    "French Football Federation",
+    "German Football Association",
+    "Royal Spanish Football Federation",
+    "Argentine Football Association",
+    "Brazilian Football Confederation"
+  ],
+  "mainstream": [
+    "Reuters",
+    "Associated Press",
+    "AP News",
+    "BBC Sport",
+    "ESPN",
+    "Sky Sports",
+    "The Guardian",
+    "L'Equipe",
+    "The Athletic",
+    "CBS Sports",
+    "NBC Sports",
+    "Fox Sports"
+  ]
+}

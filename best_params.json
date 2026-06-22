@@ -1,0 +1,906 @@
+{
+  "objective_formula": "0.60*outcome_log_loss + 0.35*outcome_brier - 0.05*outcome_accuracy",
+  "tournament_type": "All",
+  "rows": {
+    "total": 40,
+    "train": 28,
+    "validation": 12,
+    "date_range": [
+      "2026-06-09",
+      "2026-06-14"
+    ]
+  },
+  "best_params": {
+    "base_total_goals": 2.55,
+    "home_advantage_elo": 45.0,
+    "mismatch_boost_cap": 0.75,
+    "mismatch_boost_divisor": 700.0,
+    "draw_multiplier": 1.0,
+    "dixon_coles_rho": -0.02,
+    "recent_xg_max_weight": 0.3,
+    "recent_xg_full_sample": 8,
+    "favorite_late_goal_elo_threshold": 140.0,
+    "favorite_late_goal_xg": 0.12,
+    "underdog_consolation_xg": 0.05
+  },
+  "train_summary": {
+    "matches": 28,
+    "date_range": [
+      "2026-06-09",
+      "2026-06-10"
+    ],
+    "outcome_accuracy": 0.536,
+    "outcome_log_loss": 0.94,
+    "outcome_brier": 0.561,
+    "top_score_hit_rate": 0.107,
+    "top5_score_hit_rate": 0.536,
+    "over_2_5_accuracy": 0.5,
+    "avg_actual_goals": 2.607,
+    "avg_predicted_goals": 2.868,
+    "fatigue_data_available_rate": 1.0,
+    "fatigue_adjustment_applied_rate": 0.357,
+    "calibration": [
+      {
+        "bucket": "30-40%",
+        "n": 1,
+        "avg_confidence": 0.398,
+        "hit_rate": 0.0
+      },
+      {
+        "bucket": "40-50%",
+        "n": 6,
+        "avg_confidence": 0.442,
+        "hit_rate": 0.333
+      },
+      {
+        "bucket": "50-60%",
+        "n": 8,
+        "avg_confidence": 0.552,
+        "hit_rate": 0.5
+      },
+      {
+        "bucket": "60-70%",
+        "n": 7,
+        "avg_confidence": 0.657,
+        "hit_rate": 0.571
+      },
+      {
+        "bucket": "70-80%",
+        "n": 6,
+        "avg_confidence": 0.749,
+        "hit_rate": 0.833
+      }
+    ]
+  },
+  "train_score": 0.73355,
+  "validation_summary": {
+    "matches": 12,
+    "date_range": [
+      "2026-06-11",
+      "2026-06-14"
+    ],
+    "outcome_accuracy": 0.417,
+    "outcome_log_loss": 1.143,
+    "outcome_brier": 0.702,
+    "top_score_hit_rate": 0.0,
+    "top5_score_hit_rate": 0.417,
+    "over_2_5_accuracy": 0.25,
+    "avg_actual_goals": 3.167,
+    "avg_predicted_goals": 2.839,
+    "fatigue_data_available_rate": 1.0,
+    "fatigue_adjustment_applied_rate": 0.333,
+    "calibration": [
+      {
+        "bucket": "30-40%",
+        "n": 2,
+        "avg_confidence": 0.372,
+        "hit_rate": 0.5
+      },
+      {
+        "bucket": "40-50%",
+        "n": 1,
+        "avg_confidence": 0.45,
+        "hit_rate": 0.0
+      },
+      {
+        "bucket": "50-60%",
+        "n": 3,
+        "avg_confidence": 0.561,
+        "hit_rate": 0.333
+      },
+      {
+        "bucket": "60-70%",
+        "n": 3,
+        "avg_confidence": 0.66,
+        "hit_rate": 0.333
+      },
+      {
+        "bucket": "70-80%",
+        "n": 3,
+        "avg_confidence": 0.784,
+        "hit_rate": 0.667
+      }
+    ]
+  },
+  "validation_score": 0.91065,
+  "leaderboard": [
+    {
+      "score": 0.73355,
+      "params": {
+        "base_total_goals": 2.55,
+        "home_advantage_elo": 45.0,
+        "mismatch_boost_cap": 0.75,
+        "mismatch_boost_divisor": 700.0,
+        "draw_multiplier": 1.0,
+        "dixon_coles_rho": -0.02,
+        "recent_xg_max_weight": 0.3,
+        "recent_xg_full_sample": 8,
+        "favorite_late_goal_elo_threshold": 140.0,
+        "favorite_late_goal_xg": 0.12,
+        "underdog_consolation_xg": 0.05
+      },
+      "train_summary": {
+        "matches": 28,
+        "date_range": [
+          "2026-06-09",
+          "2026-06-10"
+        ],
+        "outcome_accuracy": 0.536,
+        "outcome_log_loss": 0.94,
+        "outcome_brier": 0.561,
+        "top_score_hit_rate": 0.107,
+        "top5_score_hit_rate": 0.536,
+        "over_2_5_accuracy": 0.5,
+        "avg_actual_goals": 2.607,
+        "avg_predicted_goals": 2.868,
+        "fatigue_data_available_rate": 1.0,
+        "fatigue_adjustment_applied_rate": 0.357,
+        "calibration": [
+          {
+            "bucket": "30-40%",
+            "n": 1,
+            "avg_confidence": 0.398,
+            "hit_rate": 0.0
+          },
+          {
+            "bucket": "40-50%",
+            "n": 6,
+            "avg_confidence": 0.442,
+            "hit_rate": 0.333
+          },
+          {
+            "bucket": "50-60%",
+            "n": 8,
+            "avg_confidence": 0.552,
+            "hit_rate": 0.5
+          },
+          {
+            "bucket": "60-70%",
+            "n": 7,
+            "avg_confidence": 0.657,
+            "hit_rate": 0.571
+          },
+          {
+            "bucket": "70-80%",
+            "n": 6,
+            "avg_confidence": 0.749,
+            "hit_rate": 0.833
+          }
+        ]
+      }
+    },
+    {
+      "score": 0.7345,
+      "params": {
+        "base_total_goals": 2.45,
+        "home_advantage_elo": 45.0,
+        "mismatch_boost_cap": 0.75,
+        "mismatch_boost_divisor": 700.0,
+        "draw_multiplier": 1.0,
+        "dixon_coles_rho": -0.02,
+        "recent_xg_max_weight": 0.3,
+        "recent_xg_full_sample": 8,
+        "favorite_late_goal_elo_threshold": 140.0,
+        "favorite_late_goal_xg": 0.12,
+        "underdog_consolation_xg": 0.05
+      },
+      "train_summary": {
+        "matches": 28,
+        "date_range": [
+          "2026-06-09",
+          "2026-06-10"
+        ],
+        "outcome_accuracy": 0.536,
+        "outcome_log_loss": 0.941,
+        "outcome_brier": 0.562,
+        "top_score_hit_rate": 0.071,
+        "top5_score_hit_rate": 0.571,
+        "over_2_5_accuracy": 0.643,
+        "avg_actual_goals": 2.607,
+        "avg_predicted_goals": 2.767,
+        "fatigue_data_available_rate": 1.0,
+        "fatigue_adjustment_applied_rate": 0.357,
+        "calibration": [
+          {
+            "bucket": "30-40%",
+            "n": 2,
+            "avg_confidence": 0.395,
+            "hit_rate": 0.5
+          },
+          {
+            "bucket": "40-50%",
+            "n": 5,
+            "avg_confidence": 0.445,
+            "hit_rate": 0.2
+          },
+          {
+            "bucket": "50-60%",
+            "n": 9,
+            "avg_confidence": 0.556,
+            "hit_rate": 0.556
+          },
+          {
+            "bucket": "60-70%",
+            "n": 8,
+            "avg_confidence": 0.668,
+            "hit_rate": 0.5
+          },
+          {
+            "bucket": "70-80%",
+            "n": 4,
+            "avg_confidence": 0.766,
+            "hit_rate": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "score": 0.7345,
+      "params": {
+        "base_total_goals": 2.55,
+        "home_advantage_elo": 45.0,
+        "mismatch_boost_cap": 0.75,
+        "mismatch_boost_divisor": 700.0,
+        "draw_multiplier": 1.0,
+        "dixon_coles_rho": 0.0,
+        "recent_xg_max_weight": 0.3,
+        "recent_xg_full_sample": 8,
+        "favorite_late_goal_elo_threshold": 140.0,
+        "favorite_late_goal_xg": 0.12,
+        "underdog_consolation_xg": 0.05
+      },
+      "train_summary": {
+        "matches": 28,
+        "date_range": [
+          "2026-06-09",
+          "2026-06-10"
+        ],
+        "outcome_accuracy": 0.536,
+        "outcome_log_loss": 0.941,
+        "outcome_brier": 0.562,
+        "top_score_hit_rate": 0.107,
+        "top5_score_hit_rate": 0.536,
+        "over_2_5_accuracy": 0.5,
+        "avg_actual_goals": 2.607,
+        "avg_predicted_goals": 2.868,
+        "fatigue_data_available_rate": 1.0,
+        "fatigue_adjustment_applied_rate": 0.357,
+        "calibration": [
+          {
+            "bucket": "30-40%",
+            "n": 1,
+            "avg_confidence": 0.399,
+            "hit_rate": 0.0
+          },
+          {
+            "bucket": "40-50%",
+            "n": 6,
+            "avg_confidence": 0.443,
+            "hit_rate": 0.333
+          },
+          {
+            "bucket": "50-60%",
+            "n": 8,
+            "avg_confidence": 0.553,
+            "hit_rate": 0.5
+          },
+          {
+            "bucket": "60-70%",
+            "n": 7,
+            "avg_confidence": 0.658,
+            "hit_rate": 0.571
+          },
+          {
+            "bucket": "70-80%",
+            "n": 6,
+            "avg_confidence": 0.749,
+            "hit_rate": 0.833
+          }
+        ]
+      }
+    },
+    {
+      "score": 0.7351,
+      "params": {
+        "base_total_goals": 2.45,
+        "home_advantage_elo": 45.0,
+        "mismatch_boost_cap": 0.75,
+        "mismatch_boost_divisor": 700.0,
+        "draw_multiplier": 1.0,
+        "dixon_coles_rho": 0.0,
+        "recent_xg_max_weight": 0.3,
+        "recent_xg_full_sample": 8,
+        "favorite_late_goal_elo_threshold": 140.0,
+        "favorite_late_goal_xg": 0.12,
+        "underdog_consolation_xg": 0.05
+      },
+      "train_summary": {
+        "matches": 28,
+        "date_range": [
+          "2026-06-09",
+          "2026-06-10"
+        ],
+        "outcome_accuracy": 0.536,
+        "outcome_log_loss": 0.942,
+        "outcome_brier": 0.562,
+        "top_score_hit_rate": 0.107,
+        "top5_score_hit_rate": 0.571,
+        "over_2_5_accuracy": 0.643,
+        "avg_actual_goals": 2.607,
+        "avg_predicted_goals": 2.767,
+        "fatigue_data_available_rate": 1.0,
+        "fatigue_adjustment_applied_rate": 0.357,
+        "calibration": [
+          {
+            "bucket": "30-40%",
+            "n": 2,
+            "avg_confidence": 0.396,
+            "hit_rate": 0.5
+          },
+          {
+            "bucket": "40-50%",
+            "n": 5,
+            "avg_confidence": 0.446,
+            "hit_rate": 0.2
+          },
+          {
+            "bucket": "50-60%",
+            "n": 9,
+            "avg_confidence": 0.556,
+            "hit_rate": 0.556
+          },
+          {
+            "bucket": "60-70%",
+            "n": 8,
+            "avg_confidence": 0.668,
+            "hit_rate": 0.5
+          },
+          {
+            "bucket": "70-80%",
+            "n": 4,
+            "avg_confidence": 0.766,
+            "hit_rate": 1.0
+          }
+        ]
+      }
+    }
+  ],
+  "validation_sample": [
+    {
+      "date": "2026-06-11",
+      "match": "MX 2-0 ZA",
+      "tournament": "WC",
+      "neutral": false,
+      "home_xg": 3.181,
+      "away_xg": 0.311,
+      "outcome": "home_win",
+      "predicted_outcome": "home_win",
+      "outcome_probability": 0.7709999999999999,
+      "outcome_probs": {
+        "home_win": 0.7709999999999999,
+        "draw": 0.142,
+        "away_win": 0.087
+      },
+      "top_score": "3-0",
+      "top_score_hit": false,
+      "top5_score_hit": true,
+      "over_25": 0.6759999999999999,
+      "over_25_correct": false,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": true,
+      "raw_probabilities": {
+        "home_win": "91.1%",
+        "draw": "7.2%",
+        "away_win": "1.7%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "77.1%",
+        "draw": "14.2%",
+        "away_win": "8.7%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-11",
+      "match": "KR 2-1 CZ",
+      "tournament": "WC",
+      "neutral": true,
+      "home_xg": 1.246,
+      "away_xg": 1.123,
+      "outcome": "home_win",
+      "predicted_outcome": "home_win",
+      "outcome_probability": 0.373,
+      "outcome_probs": {
+        "home_win": 0.373,
+        "draw": 0.312,
+        "away_win": 0.315
+      },
+      "top_score": "1-1",
+      "top_score_hit": false,
+      "top5_score_hit": true,
+      "over_25": 0.413,
+      "over_25_correct": false,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": false,
+      "raw_probabilities": {
+        "home_win": "37.3%",
+        "draw": "31.2%",
+        "away_win": "31.5%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "37.3%",
+        "draw": "31.2%",
+        "away_win": "31.5%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-12",
+      "match": "CA 1-1 BA",
+      "tournament": "WC",
+      "neutral": false,
+      "home_xg": 2.174,
+      "away_xg": 0.561,
+      "outcome": "draw",
+      "predicted_outcome": "home_win",
+      "outcome_probability": 0.23600000000000002,
+      "outcome_probs": {
+        "home_win": 0.647,
+        "draw": 0.23600000000000002,
+        "away_win": 0.11800000000000001
+      },
+      "top_score": "2-0",
+      "top_score_hit": false,
+      "top5_score_hit": true,
+      "over_25": 0.506,
+      "over_25_correct": false,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": false,
+      "raw_probabilities": {
+        "home_win": "72.7%",
+        "draw": "19.6%",
+        "away_win": "7.8%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "64.7%",
+        "draw": "23.6%",
+        "away_win": "11.8%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-12",
+      "match": "US 4-1 PY",
+      "tournament": "WC",
+      "neutral": false,
+      "home_xg": 0.997,
+      "away_xg": 1.432,
+      "outcome": "home_win",
+      "predicted_outcome": "away_win",
+      "outcome_probability": 0.25,
+      "outcome_probs": {
+        "home_win": 0.25,
+        "draw": 0.3,
+        "away_win": 0.45
+      },
+      "top_score": "1-1",
+      "top_score_hit": false,
+      "top5_score_hit": false,
+      "over_25": 0.429,
+      "over_25_correct": false,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": false,
+      "raw_probabilities": {
+        "home_win": "25.0%",
+        "draw": "30.0%",
+        "away_win": "45.0%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "25.0%",
+        "draw": "30.0%",
+        "away_win": "45.0%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-13",
+      "match": "AU 2-0 TR",
+      "tournament": "WC",
+      "neutral": true,
+      "home_xg": 0.797,
+      "away_xg": 1.725,
+      "outcome": "home_win",
+      "predicted_outcome": "away_win",
+      "outcome_probability": 0.162,
+      "outcome_probs": {
+        "home_win": 0.162,
+        "draw": 0.266,
+        "away_win": 0.5720000000000001
+      },
+      "top_score": "0-1",
+      "top_score_hit": false,
+      "top5_score_hit": false,
+      "over_25": 0.45299999999999996,
+      "over_25_correct": true,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": false,
+      "raw_probabilities": {
+        "home_win": "16.2%",
+        "draw": "26.6%",
+        "away_win": "57.2%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "16.2%",
+        "draw": "26.6%",
+        "away_win": "57.2%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-13",
+      "match": "BR 1-1 MA",
+      "tournament": "WC",
+      "neutral": true,
+      "home_xg": 1.857,
+      "away_xg": 0.723,
+      "outcome": "draw",
+      "predicted_outcome": "home_win",
+      "outcome_probability": 0.266,
+      "outcome_probs": {
+        "home_win": 0.5820000000000001,
+        "draw": 0.266,
+        "away_win": 0.152
+      },
+      "top_score": "1-0",
+      "top_score_hit": false,
+      "top5_score_hit": true,
+      "over_25": 0.46799999999999997,
+      "over_25_correct": true,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": false,
+      "raw_probabilities": {
+        "home_win": "62.2%",
+        "draw": "24.6%",
+        "away_win": "13.2%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "58.2%",
+        "draw": "26.6%",
+        "away_win": "15.2%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-13",
+      "match": "QA 1-1 CH",
+      "tournament": "WC",
+      "neutral": true,
+      "home_xg": 0.262,
+      "away_xg": 3.292,
+      "outcome": "draw",
+      "predicted_outcome": "away_win",
+      "outcome_probability": 0.132,
+      "outcome_probs": {
+        "home_win": 0.08199999999999999,
+        "draw": 0.132,
+        "away_win": 0.7859999999999999
+      },
+      "top_score": "0-3",
+      "top_score_hit": false,
+      "top5_score_hit": false,
+      "over_25": 0.687,
+      "over_25_correct": false,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": false,
+      "raw_probabilities": {
+        "home_win": "1.2%",
+        "draw": "6.2%",
+        "away_win": "92.6%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "8.2%",
+        "draw": "13.2%",
+        "away_win": "78.6%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-13",
+      "match": "SQ 1-0 HT",
+      "tournament": "WC",
+      "neutral": true,
+      "home_xg": 2.363,
+      "away_xg": 0.623,
+      "outcome": "home_win",
+      "predicted_outcome": "home_win",
+      "outcome_probability": 0.677,
+      "outcome_probs": {
+        "home_win": 0.677,
+        "draw": 0.204,
+        "away_win": 0.11800000000000001
+      },
+      "top_score": "2-0",
+      "top_score_hit": false,
+      "top5_score_hit": true,
+      "over_25": 0.5710000000000001,
+      "over_25_correct": false,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": false,
+      "raw_probabilities": {
+        "home_win": "75.7%",
+        "draw": "16.4%",
+        "away_win": "7.8%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "67.7%",
+        "draw": "20.4%",
+        "away_win": "11.8%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-14",
+      "match": "DE 7-1 CW",
+      "tournament": "WC",
+      "neutral": true,
+      "home_xg": 3.362,
+      "away_xg": 0.234,
+      "outcome": "home_win",
+      "predicted_outcome": "home_win",
+      "outcome_probability": 0.794,
+      "outcome_probs": {
+        "home_win": 0.794,
+        "draw": 0.126,
+        "away_win": 0.08
+      },
+      "top_score": "3-0",
+      "top_score_hit": false,
+      "top5_score_hit": false,
+      "over_25": 0.695,
+      "over_25_correct": true,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": false,
+      "raw_probabilities": {
+        "home_win": "93.4%",
+        "draw": "5.6%",
+        "away_win": "1.0%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "79.4%",
+        "draw": "12.6%",
+        "away_win": "8.0%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-14",
+      "match": "CI 1-0 EC",
+      "tournament": "WC",
+      "neutral": true,
+      "home_xg": 0.659,
+      "away_xg": 2.291,
+      "outcome": "home_win",
+      "predicted_outcome": "away_win",
+      "outcome_probability": 0.129,
+      "outcome_probs": {
+        "home_win": 0.129,
+        "draw": 0.214,
+        "away_win": 0.657
+      },
+      "top_score": "0-2",
+      "top_score_hit": false,
+      "top5_score_hit": false,
+      "over_25": 0.563,
+      "over_25_correct": false,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": true,
+      "raw_probabilities": {
+        "home_win": "8.9%",
+        "draw": "17.4%",
+        "away_win": "73.7%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "12.9%",
+        "draw": "21.4%",
+        "away_win": "65.7%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-14",
+      "match": "JP 2-2 NL",
+      "tournament": "WC",
+      "neutral": true,
+      "home_xg": 1.126,
+      "away_xg": 1.242,
+      "outcome": "draw",
+      "predicted_outcome": "away_win",
+      "outcome_probability": 0.313,
+      "outcome_probs": {
+        "home_win": 0.317,
+        "draw": 0.313,
+        "away_win": 0.371
+      },
+      "top_score": "1-1",
+      "top_score_hit": false,
+      "top5_score_hit": false,
+      "over_25": 0.413,
+      "over_25_correct": false,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": true,
+      "raw_probabilities": {
+        "home_win": "31.7%",
+        "draw": "31.3%",
+        "away_win": "37.1%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "31.7%",
+        "draw": "31.3%",
+        "away_win": "37.1%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    },
+    {
+      "date": "2026-06-14",
+      "match": "SE 5-1 TN",
+      "tournament": "WC",
+      "neutral": true,
+      "home_xg": 1.623,
+      "away_xg": 0.866,
+      "outcome": "home_win",
+      "predicted_outcome": "home_win",
+      "outcome_probability": 0.53,
+      "outcome_probs": {
+        "home_win": 0.53,
+        "draw": 0.27899999999999997,
+        "away_win": 0.19
+      },
+      "top_score": "1-1",
+      "top_score_hit": false,
+      "top5_score_hit": false,
+      "over_25": 0.444,
+      "over_25_correct": false,
+      "fatigue_data_available": true,
+      "fatigue_adjustment_applied": true,
+      "raw_probabilities": {
+        "home_win": "53.0%",
+        "draw": "27.9%",
+        "away_win": "19.0%"
+      },
+      "calibrated_probabilities": {
+        "home_win": "53.0%",
+        "draw": "27.9%",
+        "away_win": "19.0%"
+      },
+      "data_quality": {
+        "elo_status": "resolved",
+        "recent_xg_status": "missing",
+        "lineup_status": "not_confirmed",
+        "injury_status": "missing",
+        "odds_status": "missing",
+        "news_status": "missing",
+        "confidence_grade": "D",
+        "model_market_direction_aligned": true
+      }
+    }
+  ]
+}

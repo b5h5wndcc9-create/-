@@ -1,0 +1,80 @@
+{
+  "default": {
+    "base_total_goals": 2.55,
+    "home_advantage_elo": 55.0,
+    "mismatch_boost_cap": 0.6,
+    "mismatch_boost_divisor": 800.0,
+    "draw_multiplier": 1.0,
+    "dixon_coles_rho": 0.0,
+    "recent_xg_max_weight": 0.3,
+    "recent_xg_full_sample": 8,
+    "favorite_late_goal_elo_threshold": 140.0,
+    "favorite_late_goal_xg": 0.12,
+    "underdog_consolation_xg": 0.05
+  },
+  "World Cup": {
+    "base_total_goals": 2.55,
+    "home_advantage_elo": 55.0,
+    "mismatch_boost_cap": 0.6,
+    "mismatch_boost_divisor": 800.0,
+    "draw_multiplier": 1.0,
+    "dixon_coles_rho": 0.0,
+    "recent_xg_max_weight": 0.3,
+    "recent_xg_full_sample": 8,
+    "favorite_late_goal_elo_threshold": 140.0,
+    "favorite_late_goal_xg": 0.12,
+    "underdog_consolation_xg": 0.05
+  },
+  "Friendly": {
+    "base_total_goals": 2.65,
+    "home_advantage_elo": 45.0,
+    "mismatch_boost_cap": 0.6,
+    "mismatch_boost_divisor": 800.0,
+    "draw_multiplier": 1.0,
+    "dixon_coles_rho": 0.0,
+    "recent_xg_max_weight": 0.25,
+    "recent_xg_full_sample": 8,
+    "favorite_late_goal_elo_threshold": 140.0,
+    "favorite_late_goal_xg": 0.08,
+    "underdog_consolation_xg": 0.03
+  },
+  "Qualifier": {
+    "base_total_goals": 2.5,
+    "home_advantage_elo": 60.0,
+    "mismatch_boost_cap": 0.6,
+    "mismatch_boost_divisor": 800.0,
+    "draw_multiplier": 1.0,
+    "dixon_coles_rho": 0.0,
+    "recent_xg_max_weight": 0.3,
+    "recent_xg_full_sample": 8,
+    "favorite_late_goal_elo_threshold": 140.0,
+    "favorite_late_goal_xg": 0.08,
+    "underdog_consolation_xg": 0.03
+  },
+  "Group Stage": {
+    "base_total_goals": 2.5,
+    "home_advantage_elo": 55.0,
+    "mismatch_boost_cap": 0.6,
+    "mismatch_boost_divisor": 800.0,
+    "draw_multiplier": 1.0,
+    "dixon_coles_rho": -0.02,
+    "recent_xg_max_weight": 0.3,
+    "recent_xg_full_sample": 8,
+    "favorite_late_goal_elo_threshold": 140.0,
+    "favorite_late_goal_xg": 0.12,
+    "underdog_consolation_xg": 0.05
+  },
+  "Knockout": {
+    "base_total_goals": 2.35,
+    "home_advantage_elo": 50.0,
+    "mismatch_boost_cap": 0.6,
+    "mismatch_boost_divisor": 800.0,
+    "draw_multiplier": 1.08,
+    "dixon_coles_rho": -0.04,
+    "recent_xg_max_weight": 0.25,
+    "recent_xg_full_sample": 8,
+    "favorite_late_goal_elo_threshold": 140.0,
+    "favorite_late_goal_xg": 0.08,
+    "underdog_consolation_xg": 0.03
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "match": {
+    "note": "Optional match-level factors. Supports rest_days, recent_xg_for/recent_xg_against/recent_xg_matches/recent_xg_source, and playstyle plus confidence/evidence for fatigue, tactical matchup, and momentum adjustments.",
+    "total_goals_multiplier": 1.0,
+    "draw_probability_multiplier": 1.0,
+    "dixon_coles_rho": 0.0,
+    "fixture_tournament": "WC",
+    "stage": "group",
+    "group_round": 3,
+    "enable_tournament_adjustment": true,
+    "enable_group_context_adjustment": true,
+    "motivation_note": "Supported motivation values: normal, must_win, draw_enough, already_qualified, rotation, heavy_rotation, eliminated, low_motivation."
+  },
+  "home": {
+    "note": "Manual latest context for the listed-first team.",
+    "motivation": "already_qualified",
+    "already_qualified": true,
+    "draw_enough": true,
+    "rotation_expected": true,
+    "must_win": false,
+    "playstyle": "possession",
+    "playstyle_confidence": "high",
+    "playstyle_evidence": ["Example report says the team is expected to dominate possession and build patiently."],
+    "rest_days": 6,
+    "recent_xg_for": 2.15,
+    "recent_xg_against": 0.75,
+    "recent_xg_matches": 6,
+    "recent_xg_source": "manual rolling average from recent match reports",
+    "elo_delta": 0,
+    "xg_delta": 0,
+    "xg_multiplier": 1.0,
+    "squad_market_value_eur": 950000000,
+    "standings": {
+      "position": 1,
+      "played": 2,
+      "points": 6,
+      "goal_difference": 4,
+      "goals_for": 5,
+      "goals_against": 1
+    },
+    "shooters": [
+      {
+        "player": "Example striker",
+        "rank": 3,
+        "goals": 2
+      }
+    ],
+    "assists": [
+      {
+        "player": "Example playmaker",
+        "rank": 5,
+        "assists": 2
+      }
+    ],
+    "player_status": [
+      {
+        "name": "Example star winger",
+        "status": "doubtful",
+        "role": "winger",
+        "market_value_eur": 120000000
+      },
+      {
+        "name": "Example striker",
+        "status": "fit",
+        "role": "striker",
+        "market_value_eur": 80000000
+      }
+    ],
+    "absences": [
+      {
+        "player": "Example key forward",
+        "reason": "injury",
+        "impact_elo": -20,
+        "impact_xg": -0.15
+      }
+    ]
+  },
+  "away": {
+    "note": "Manual latest context for the listed-second team.",
+    "motivation": "must_win",
+    "already_qualified": false,
+    "draw_enough": false,
+    "rotation_expected": false,
+    "must_win": true,
+    "playstyle": "low_block",
+    "playstyle_confidence": "medium",
+    "playstyle_evidence": ["Example preview expects a deep defensive block and countering from the underdog."],
+    "rest_days": 3,
+    "recent_xg_for": 0.85,
+    "recent_xg_against": 1.95,
+    "recent_xg_matches": 6,
+    "recent_xg_source": "manual rolling average from recent match reports",
+    "elo_delta": 0,
+    "xg_delta": 0,
+    "xg_multiplier": 1.0,
+    "squad_market_value_eur": 120000000,
+    "standings": {
+      "position": 4,
+      "played": 2,
+      "points": 1,
+      "goal_difference": -3,
+      "goals_for": 1,
+      "goals_against": 4
+    },
+    "shooters": [],
+    "assists": [],
+    "player_status": [
+      {
+        "name": "Example captain",
+        "status": "available",
+        "role": "midfielder",
+        "market_value_eur": 18000000
+      }
+    ],
+    "absences": [
+      {
+        "player": "Example starting centre-back",
+        "reason": "suspension",
+        "impact_elo": -12,
+        "impact_xg": -0.03
+      }
+    ]
+  }
+}
