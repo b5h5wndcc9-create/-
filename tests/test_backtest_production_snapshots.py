@@ -14,12 +14,14 @@ import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from backtest_predictor import ResultRow
 import backtest_production_snapshots as bps
+import worldcup_predictor
 
 
 # ---------------------------------------------------------------------------
@@ -127,6 +129,23 @@ def write_temp_snapshot(tmp_dir: Path, payload: dict, filename: str | None = Non
     return path
 
 
+def add_v2_fields(payload: dict, observed_offset: int = 75, excluded: bool = False) -> dict:
+    payload["schema_version"] = 2
+    payload["scheduled_offset_minutes"] = observed_offset
+    payload["data_as_of"] = payload["generated_at"]
+    payload["stage_validation"] = {
+        "status": "valid" if not excluded else "outside_window",
+        "observed_offset_minutes": observed_offset,
+        "target_stage": payload["stage"],
+        "validated_at": payload["generated_at"],
+    }
+    payload["excluded_from_backtest"] = excluded
+    payload["exclusion_reason"] = None if not excluded else "stage_outside_allowed_window"
+    payload["inputs"] = {"lineup_projection": {"home": [], "away": []}, "lineup_projection_coverage": {}}
+    payload["shadow_predictions"] = {"lineup_shadow_v1": {"enabled": True}}
+    return payload
+
+
 # ---------------------------------------------------------------------------
 # Validation tests
 # ---------------------------------------------------------------------------
@@ -211,6 +230,62 @@ class SnapshotValidationTests(unittest.TestCase):
         self.assertEqual(rec.params_sha256, "deadbeef")
         self.assertIsNotNone(rec.calibrated_probabilities_float)
         self.assertIsNotNone(rec.blended_probabilities_float)
+
+    def test_parse_snapshot_record_accepts_schema_v2_shadow_fields(self):
+        payload = make_snapshot_payload(schema_version=2)
+        payload["scheduled_offset_minutes"] = 75
+        payload["data_as_of"] = "2026-06-20T14:29:23.456195+00:00"
+        payload["stage_validation"] = {
+            "status": "valid",
+            "observed_offset_minutes": 75,
+            "target_stage": "t_minus_75",
+            "validated_at": "2026-06-20T14:29:23.456195+00:00",
+        }
+        payload["excluded_from_backtest"] = False
+        payload["exclusion_reason"] = None
+        payload["inputs"] = {
+            "lineup_projection": {"home": [], "away": []},
+            "lineup_projection_coverage": {
+                "home": {
+                    "status": "missing",
+                    "player_count": 0,
+                    "start_probability_available_count": 0,
+                    "invalid_evidence_count": 0,
+                    "captured_at": None,
+                },
+                "away": {
+                    "status": "missing",
+                    "player_count": 0,
+                    "start_probability_available_count": 0,
+                    "invalid_evidence_count": 0,
+                    "captured_at": None,
+                },
+            },
+        }
+        payload["shadow_predictions"] = {
+            "lineup_shadow_v1": {
+                "enabled": True,
+                "feature_coverage": payload["inputs"]["lineup_projection_coverage"],
+                "projected_lineup_summary": {},
+                "readiness": "collecting_only",
+                "change_reason": [],
+                "applied_to_model": False,
+                "model_weight": 0.0,
+            }
+        }
+        errors = bps.validate_snapshot(payload, "v2.json")
+        rec = bps.parse_snapshot_record(payload, "v2.json")
+        self.assertEqual(errors, [])
+        self.assertTrue(rec.is_valid)
+        self.assertEqual(rec.lineup_projection_coverage["home"]["status"], "missing")
+        self.assertIn("lineup_shadow_v1", rec.shadow_predictions)
+
+    def test_schema_v2_requires_shadow_collection_fields(self):
+        payload = make_snapshot_payload(schema_version=2)
+        errors = bps.validate_snapshot(payload, "v2-missing.json")
+        self.assertTrue(any("scheduled_offset_minutes" in error for error in errors))
+        self.assertTrue(any("data_as_of" in error for error in errors))
+        self.assertTrue(any("shadow_predictions" in error for error in errors))
 
     def test_parse_broken_json_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -698,6 +773,22 @@ class PipelineIntegrationTests(unittest.TestCase):
             self.assertEqual(result["audit_rows"][0]["outcome"], "home_win")
             self.assertTrue(result["audit_rows"][0]["correct"])
 
+    def test_production_backtest_does_not_call_predictor_entrypoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap_root = Path(tmp) / "snapshots"
+            snap_root.mkdir()
+            payload = make_snapshot_payload(
+                fixture_date="2026-06-21",
+                home_code="NL",
+                away_code="SE",
+                stage="t_minus_1",
+            )
+            write_temp_snapshot(snap_root, payload)
+            rows = [make_result_row(date_str="2026-06-21", home_code="NL", away_code="SE")]
+            with patch.object(worldcup_predictor, "predict", side_effect=AssertionError("must use persisted snapshot probabilities only")):
+                result = bps.run_pipeline(snap_root, rows)
+        self.assertEqual(result["sample_size"], 1)
+
     def test_pipeline_reports_diagnostics_for_all_categories(self):
         with tempfile.TemporaryDirectory() as tmp:
             snap_root = Path(tmp) / "snapshots"
@@ -784,6 +875,49 @@ class PipelineIntegrationTests(unittest.TestCase):
             self.assertEqual(result["pipeline"]["invalid_snapshots"], 1)
             self.assertEqual(result["sample_size"], 1)  # only the valid one
 
+    def test_excluded_snapshot_not_counted_in_backtest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap_root = Path(tmp) / "snapshots"
+            snap_root.mkdir()
+            payload = make_snapshot_payload(schema_version=2)
+            payload["scheduled_offset_minutes"] = 10
+            payload["data_as_of"] = "2026-06-20T14:29:23.456195+00:00"
+            payload["stage_validation"] = {
+                "status": "outside_window",
+                "observed_offset_minutes": 10,
+                "target_stage": "t_minus_75",
+                "validated_at": "2026-06-20T14:29:23.456195+00:00",
+            }
+            payload["excluded_from_backtest"] = True
+            payload["exclusion_reason"] = "stage_outside_allowed_window"
+            payload["inputs"] = {"lineup_projection": {"home": [], "away": []}, "lineup_projection_coverage": {}}
+            payload["shadow_predictions"] = {"lineup_shadow_v1": {"enabled": True}}
+            write_temp_snapshot(snap_root, payload)
+            result = bps.run_pipeline(
+                snap_root,
+                [make_result_row(date_str="2026-06-21", home_code="NL", away_code="SE")],
+            )
+        self.assertEqual(result["sample_size"], 0)
+        self.assertEqual(result["excluded_count"], 1)
+        self.assertEqual(result["excluded_reason_counts"]["stage_outside_allowed_window"], 1)
+
+    def test_legacy_v1_snapshot_remains_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap_root = Path(tmp) / "snapshots"
+            snap_root.mkdir()
+            payload = make_snapshot_payload(schema_version=1)
+            write_temp_snapshot(snap_root, payload)
+            result = bps.run_pipeline(
+                snap_root,
+                [make_result_row(date_str="2026-06-21", home_code="NL", away_code="SE")],
+            )
+            rec = bps.parse_snapshot_record(payload, "legacy.json")
+        self.assertTrue(rec.is_valid)
+        self.assertTrue(rec.legacy_unverified)
+        self.assertFalse(rec.excluded_from_backtest)
+        self.assertEqual(result["sample_size"], 1)
+        self.assertEqual(result["per_stage_summaries"], {})
+
     def test_calibration_not_ready_below_minimum(self):
         with tempfile.TemporaryDirectory() as tmp:
             snap_root = Path(tmp) / "snapshots"
@@ -818,6 +952,7 @@ class PipelineIntegrationTests(unittest.TestCase):
                 fixture_date="2026-06-21", home_code="NL", away_code="SE",
                 stage="t_minus_1",
             )
+            add_v2_fields(payload_t1, 1440)
             write_temp_snapshot(snap_root, payload_t1)
 
             payload_t75 = make_snapshot_payload(
@@ -825,6 +960,7 @@ class PipelineIntegrationTests(unittest.TestCase):
                 stage="t_minus_75",
                 generated_at="2026-06-20T10:00:00+00:00",
             )
+            add_v2_fields(payload_t75, 75)
             write_temp_snapshot(snap_root, payload_t75)
 
             rows = [
@@ -847,6 +983,7 @@ class PipelineIntegrationTests(unittest.TestCase):
                 fixture_date="2026-06-21", home_code="NL", away_code="SE",
                 stage="t_minus_1",
             )
+            add_v2_fields(payload, 1440)
             write_temp_snapshot(snap_root, payload)
             rows = [make_result_row(date_str="2026-06-21", home_code="NL", away_code="SE")]
             result = bps.run_pipeline(snap_root, rows)

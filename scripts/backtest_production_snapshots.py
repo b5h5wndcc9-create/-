@@ -22,6 +22,7 @@ from backtest_predictor import (
     load_latest,
     parse_row_date,
 )
+from feature_contracts import EXCLUSION_REASON_COUNTS
 
 
 # ---------------------------------------------------------------------------
@@ -61,6 +62,11 @@ class SnapshotRecord:
     calibrated_probabilities_float: dict[str, float] | None
     blended_probabilities_float: dict[str, float] | None
     raw_probabilities_float: dict[str, float] | None
+    lineup_projection_coverage: dict | None = None
+    shadow_predictions: dict | None = None
+    excluded_from_backtest: bool = False
+    exclusion_reason: str | None = None
+    legacy_unverified: bool = False
     validation_errors: list[str] = field(default_factory=list)
 
     @property
@@ -139,6 +145,7 @@ class ScoredMatch:
     raw_brier: float | None = None
     raw_log_loss: float | None = None
     raw_correct: bool | None = None
+    legacy_unverified: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +174,39 @@ def validate_snapshot(payload: dict, path: str) -> list[str]:
     # schema_version
     if not isinstance(payload.get("schema_version"), int):
         errors.append("missing or invalid schema_version")
+    elif payload.get("schema_version") >= 2:
+        if "scheduled_offset_minutes" not in payload:
+            errors.append("missing scheduled_offset_minutes")
+        elif not isinstance(payload.get("scheduled_offset_minutes"), (int, type(None))):
+            errors.append("invalid scheduled_offset_minutes")
+        data_as_of = payload.get("data_as_of")
+        if not isinstance(data_as_of, str):
+            errors.append("missing data_as_of")
+        else:
+            try:
+                datetime.fromisoformat(data_as_of)
+            except ValueError:
+                errors.append(f"unparseable data_as_of: {data_as_of!r}")
+        snapshot_inputs = payload.get("inputs")
+        if not isinstance(snapshot_inputs, dict):
+            errors.append("missing snapshot inputs")
+        else:
+            if not isinstance(snapshot_inputs.get("lineup_projection"), dict):
+                errors.append("missing inputs.lineup_projection")
+            if not isinstance(snapshot_inputs.get("lineup_projection_coverage"), dict):
+                errors.append("missing inputs.lineup_projection_coverage")
+        shadow_predictions = payload.get("shadow_predictions")
+        if not isinstance(shadow_predictions, dict):
+            errors.append("missing shadow_predictions")
+        stage_validation = payload.get("stage_validation")
+        if not isinstance(stage_validation, dict):
+            errors.append("missing stage_validation")
+        elif stage_validation.get("status") not in {"valid", "outside_window", "after_kickoff", "unverifiable"}:
+            errors.append("invalid stage_validation.status")
+        if not isinstance(payload.get("excluded_from_backtest"), bool):
+            errors.append("missing or invalid excluded_from_backtest")
+        if "exclusion_reason" not in payload:
+            errors.append("missing exclusion_reason")
 
     # stage
     stage = payload.get("stage")
@@ -238,6 +278,11 @@ def parse_snapshot_record(payload: dict, path: str) -> SnapshotRecord:
     raw_probs = _extract_raw_float_probs(prediction)
 
     generated_at = _parse_datetime(payload.get("generated_at", ""))
+    snapshot_inputs = payload.get("inputs") if isinstance(payload.get("inputs"), dict) else {}
+    schema_version = payload.get("schema_version")
+    legacy_unverified = schema_version == 1 or "stage_validation" not in payload
+    excluded_from_backtest = bool(payload.get("excluded_from_backtest", False))
+    exclusion_reason = payload.get("exclusion_reason") if isinstance(payload.get("exclusion_reason"), str) else None
 
     return SnapshotRecord(
         path=path,
@@ -255,6 +300,11 @@ def parse_snapshot_record(payload: dict, path: str) -> SnapshotRecord:
         calibrated_probabilities_float=cal_probs,
         blended_probabilities_float=blend_probs,
         raw_probabilities_float=raw_probs,
+        lineup_projection_coverage=snapshot_inputs.get("lineup_projection_coverage"),
+        shadow_predictions=payload.get("shadow_predictions") if isinstance(payload.get("shadow_predictions"), dict) else None,
+        excluded_from_backtest=excluded_from_backtest,
+        exclusion_reason=exclusion_reason,
+        legacy_unverified=legacy_unverified,
         validation_errors=errors,
     )
 
@@ -492,6 +542,7 @@ def score_snapshot_against_result(
         calibrated_probabilities_float=record.calibrated_probabilities_float,
         blended_probabilities_float=record.blended_probabilities_float,
         raw_probabilities_float=record.raw_probabilities_float,
+        legacy_unverified=record.legacy_unverified,
     )
 
     # Score final probabilities
@@ -726,6 +777,12 @@ def run_pipeline(
 
     # 3. Deduplicate per stage
     deduped = deduplicate_snapshots(records, stage_priority)
+    excluded_records = [rec for rec in deduped if rec.excluded_from_backtest]
+    excluded_reason_counts = dict(EXCLUSION_REASON_COUNTS)
+    for rec in excluded_records:
+        reason = rec.exclusion_reason or "unknown"
+        excluded_reason_counts[reason] = excluded_reason_counts.get(reason, 0) + 1
+    eligible_records = [rec for rec in deduped if not rec.excluded_from_backtest]
 
     # 4. Build result index
     index = build_result_index(result_rows)
@@ -735,7 +792,7 @@ def run_pipeline(
     joined: list[tuple[SnapshotRecord, ResultRow, JoinResult]] = []
     unmatched_snapshots: list[dict] = []
 
-    for rec in deduped:
+    for rec in eligible_records:
         jr = join_snapshot_to_results(rec, index)
         if jr.matched_row is not None:
             joined.append((rec, jr.matched_row, jr))
@@ -767,7 +824,7 @@ def run_pipeline(
     # 8. Per-stage summaries
     per_stage_summaries: dict[str, dict] = {}
     for stage in VALID_STAGES:
-        stage_scored = [s for s in all_scored if s.stage == stage]
+        stage_scored = [s for s in all_scored if s.stage == stage and not s.legacy_unverified]
         if stage_scored:
             final_metrics = compute_family_metrics(stage_scored, "final")
             per_stage_summaries[stage] = _metrics_to_dict(final_metrics)
@@ -793,8 +850,13 @@ def run_pipeline(
             "load_errors": load_errors,
             "invalid_snapshots": invalid_count,
             "deduplicated_records": len(deduped),
+            "eligible_records": len(eligible_records),
+            "excluded_count": len(excluded_records),
+            "legacy_unverified_count": sum(1 for rec in deduped if rec.legacy_unverified),
             "total_result_rows": len(result_rows),
         },
+        "excluded_count": len(excluded_records),
+        "excluded_reason_counts": excluded_reason_counts,
         "join_diagnostics": join_diagnostics,
         "unmatched_snapshots": unmatched_snapshots[:50],  # truncate for readability
         "sample_size": len(production_scored),
@@ -840,6 +902,7 @@ def _scored_to_dict(sm: ScoredMatch) -> dict:
         "tournament": sm.tournament,
         "join_method": sm.join_method,
         "date_offset": sm.date_offset,
+        "legacy_unverified": sm.legacy_unverified,
         # Final probabilities
         "probabilities_float": sm.probabilities_float,
         "predicted_outcome": sm.predicted_outcome,
@@ -889,11 +952,19 @@ def render_report_markdown(result: dict) -> str:
         f"- Load errors: {pipe['load_errors']}",
         f"- Invalid snapshots: {pipe['invalid_snapshots']}",
         f"- Deduplicated records: {pipe['deduplicated_records']}",
+        f"- Excluded from backtest: {result.get('excluded_count', 0)}",
+        f"- Legacy unverified records: {pipe.get('legacy_unverified_count', 0)}",
         f"- Total result rows: {pipe['total_result_rows']}",
         "",
         "## Join Diagnostics",
         "",
     ])
+    excluded_reason_counts = result.get("excluded_reason_counts") or {}
+    if excluded_reason_counts:
+        lines.extend(["## Exclusions", ""])
+        for reason, count in excluded_reason_counts.items():
+            lines.append(f"- {reason}: {count}")
+        lines.append("")
     jd = result["join_diagnostics"]
     lines.extend([
         f"- Exact matches: {jd.get('exact', 0)}",

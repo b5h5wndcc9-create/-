@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
@@ -137,6 +137,17 @@ def fetch_cached_json(
                 delay = max(exponential_delay, retry_after or 0.0)
                 print(
                     f"Warning: HTTP {exc.code} for {url}; retrying in {delay:.1f}s "
+                    f"({attempt + 1}/{retries})",
+                    file=sys.stderr,
+                )
+                time.sleep(delay)
+                attempt += 1
+            except (TimeoutError, URLError) as exc:
+                if attempt >= retries:
+                    raise
+                delay = backoff_base_seconds * (2**attempt)
+                print(
+                    f"Warning: {type(exc).__name__} for {url}; retrying in {delay:.1f}s "
                     f"({attempt + 1}/{retries})",
                     file=sys.stderr,
                 )

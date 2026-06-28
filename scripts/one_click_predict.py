@@ -44,6 +44,8 @@ DEFAULT_WORLDCUP_TEAM_DATA_FILE = Path(__file__).resolve().parent / "worldcup_te
 DEFAULT_FOTMOB_XG_FILE = Path(__file__).resolve().parent / "fotmob_worldcup_xg.latest.json"
 DEFAULT_XHS_RANK_FILE = Path(__file__).resolve().parent / "xhs_shooters.latest.json"
 DEFAULT_XHS_PLAYER_PROFILES_FILE = Path(__file__).resolve().parent / "xhs_worldcup_players.latest.json"
+DEFAULT_POSTMATCH_LEDGER_FILE = Path(__file__).resolve().parent / "api_football_postmatch.latest.json"
+DEFAULT_API_FOOTBALL_CACHE_DIR = Path.home() / ".cache" / "worldcup_predictor"
 
 
 def safe_slug(value: str, fallback: str = "match") -> str:
@@ -304,6 +306,108 @@ def load_manual_context(path: str | None) -> dict:
     if not path:
         return {}
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+STAT_FIELD_MAP = {
+    "possession": "Ball Possession",
+    "corners": "Corner Kicks",
+    "total_shots": "Total Shots",
+    "shots_on_goal": "Shots on Goal",
+    "offsides": "Offsides",
+    "fouls": "Fouls",
+    "yellow_cards": "Yellow Cards",
+    "red_cards": "Red Cards",
+    "penalties": "Penalty",
+    "pass_success": "Passes %",
+    "expected_goals": "expected_goals",
+}
+
+
+def _safe_json(path: Path) -> dict:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        return payload if isinstance(payload, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _date_key(value: object) -> str | None:
+    text = str(value or "").strip()
+    return text[:10] if len(text) >= 10 else None
+
+
+def _api_stats_for_team(payload: dict, team: str) -> dict:
+    for row in payload.get("response") or []:
+        source_team = str((row.get("team") or {}).get("name") or "")
+        if predictor.names_match(team, source_team):
+            values = {str(item.get("type")): item.get("value") for item in row.get("statistics") or []}
+            return {field: values.get(api_name) for field, api_name in STAT_FIELD_MAP.items() if values.get(api_name) is not None}
+    return {}
+
+
+def _team_side(row: dict, team: str) -> str | None:
+    if predictor.names_match(team, str(row.get("home") or "")):
+        return "home"
+    if predictor.names_match(team, str(row.get("away") or "")):
+        return "away"
+    return None
+
+
+def load_pre_match_team_stats(
+    home: str,
+    away: str,
+    target_date: str | None,
+    ledger_path: Path = DEFAULT_POSTMATCH_LEDGER_FILE,
+    cache_dir: Path = DEFAULT_API_FOOTBALL_CACHE_DIR,
+) -> dict:
+    ledger = _safe_json(ledger_path)
+    cutoff = _date_key(target_date)
+    if not cutoff:
+        return {"match": {"pre_match_team_stats": {"status": "missing_prediction_date", "applied": False}}}
+
+    def latest_for(team: str) -> dict | None:
+        candidates = []
+        for row in ledger.get("matches") or []:
+            row_date = _date_key(row.get("local_date") or row.get("kickoff"))
+            if not row_date or row_date >= cutoff:
+                continue
+            side = _team_side(row, team)
+            if not side:
+                continue
+            fixture_id = row.get("fixture_id")
+            stats = _api_stats_for_team(_safe_json(cache_dir / f"api_football_fixtures_statistics_fixture_{fixture_id}.json"), team)
+            if not stats:
+                continue
+            other = "away" if side == "home" else "home"
+            candidates.append(
+                {
+                    "fixture_id": fixture_id,
+                    "date": row.get("local_date"),
+                    "opponent": row.get(other),
+                    "side": side,
+                    "score_for": row.get(f"{side}_goals"),
+                    "score_against": row.get(f"{other}_goals"),
+                    "stats": stats,
+                    "source": "API-Football fixtures/statistics cache",
+                }
+            )
+        return max(candidates, key=lambda item: str(item.get("date") or "")) if candidates else None
+
+    home_stats = latest_for(home)
+    away_stats = latest_for(away)
+    return {
+        "match": {
+            "pre_match_team_stats": {
+                "status": "loaded" if home_stats or away_stats else "missing",
+                "applied": bool(home_stats or away_stats),
+                "leakage_guard": "only completed matches with local_date earlier than prediction date are included",
+                "cutoff_date": cutoff,
+                "source_file": str(ledger_path.resolve()),
+                "home": home_stats,
+                "away": away_stats,
+            }
+        }
+    }
 
 
 def load_prediction_params(
@@ -592,6 +696,90 @@ def worldcup_row_context(row: dict) -> dict:
     }
 
 
+def _int_or_none(value: object) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _group_rows(payload: dict, group: object) -> list[dict]:
+    if not group:
+        return []
+    rows = payload.get("teams") if isinstance(payload.get("teams"), list) else []
+    return [row for row in rows if isinstance(row, dict) and row.get("group") == group]
+
+
+def infer_group_motivation(row: dict, group_rows: list[dict]) -> dict:
+    """Infer objective group-stage incentive from the current table only."""
+    if not row or not group_rows:
+        return {}
+
+    position = _int_or_none(row.get("position"))
+    played = _int_or_none(row.get("played"))
+    points = _int_or_none(row.get("points"))
+    goal_difference = _int_or_none(row.get("goal_difference")) or 0
+    if position is None or played is None or points is None or played < 2:
+        return {}
+
+    by_position = sorted(group_rows, key=lambda item: _int_or_none(item.get("position")) or 99)
+    second = by_position[1] if len(by_position) > 1 else {}
+    third = by_position[2] if len(by_position) > 2 else {}
+    third_points = _int_or_none(third.get("points")) or 0
+    third_gd = _int_or_none(third.get("goal_difference")) or 0
+
+    result: dict = {
+        "auto_motivation_source": "worldcup_group_table",
+        "auto_motivation_rule_version": 1,
+    }
+    if points >= 6:
+        result.update(
+            {
+                "motivation": "already_qualified",
+                "motivation_status": "already_qualified",
+                "already_qualified": True,
+            }
+        )
+    elif position <= 2 and points > third_points:
+        result.update({"motivation": "draw_enough", "motivation_status": "draw_enough", "draw_enough": True})
+    elif position == 2 and points == third_points and goal_difference >= third_gd:
+        result.update({"motivation": "avoid_loss", "motivation_status": "avoid_loss", "draw_enough": True})
+    elif position >= 3:
+        result.update({"motivation": "must_win", "motivation_status": "must_win", "must_win": True})
+    else:
+        return {}
+
+    if result.get("already_qualified") or result.get("draw_enough"):
+        result["path_control_shadow"] = {
+            "applied_to_model": False,
+            "model_weight": 0.0,
+            "signal": "score_control_or_path_management_possible",
+            "reason": "Team table incentive allows lower urgency; opponent-avoidance is audit-only until backtested.",
+        }
+    return result
+
+
+def team_player_context_summary(context: dict) -> dict:
+    match = context.get("match") or {}
+
+    def side_summary(side: str) -> dict:
+        data = context.get(side) or {}
+        return {
+            "standings": data.get("standings"),
+            "shooters": data.get("shooters") or [],
+            "assists": data.get("assists") or [],
+            "xhs_player_profiles": data.get("xhs_player_profiles") or [],
+        }
+
+    return {
+        "worldcup_team_data": match.get("worldcup_team_data"),
+        "xhs_player_data_status": match.get("xhs_player_data_status"),
+        "pre_match_team_stats": match.get("pre_match_team_stats"),
+        "home": side_summary("home"),
+        "away": side_summary("away"),
+    }
+
+
 def load_worldcup_team_drilldown(args: argparse.Namespace, teams: ResolvedTeams) -> dict:
     if args.no_worldcup_team_data:
         return {"match": {"worldcup_team_data": {"status": "disabled"}}}
@@ -643,6 +831,8 @@ def load_worldcup_team_drilldown(args: argparse.Namespace, teams: ResolvedTeams)
 
     home_row = worldcup_standings_row(payload, teams.home, args.home)
     away_row = worldcup_standings_row(payload, teams.away, args.away)
+    home_group_rows = _group_rows(payload, home_row.get("group") if home_row else None)
+    away_group_rows = _group_rows(payload, away_row.get("group") if away_row else None)
     found = int(bool(home_row)) + int(bool(away_row))
     status = refresh_status if found == 2 else f"{refresh_status}_partial" if found == 1 else f"{refresh_status}_no_match"
     audit = {
@@ -663,8 +853,10 @@ def load_worldcup_team_drilldown(args: argparse.Namespace, teams: ResolvedTeams)
     home_context = worldcup_row_context(home_row)
     away_context = worldcup_row_context(away_row)
     if home_context:
+        home_context.update(infer_group_motivation(home_row, home_group_rows))
         context["home"] = home_context
     if away_context:
+        away_context.update(infer_group_motivation(away_row, away_group_rows))
         context["away"] = away_context
     return context
 
@@ -1296,8 +1488,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-worldcup-team-data", action="store_true", help="Disable Scrapling World Cup standings drilldown")
     parser.add_argument("--xhs-rank-file", default=str(DEFAULT_XHS_RANK_FILE))
     parser.add_argument("--xhs-player-profiles-file", default=str(DEFAULT_XHS_PLAYER_PROFILES_FILE))
-    parser.add_argument("--xhs-player-cache-hours", type=float, default=0.25)
-    parser.add_argument("--no-xhs-player-data", action="store_true", help="Disable XHS scorer/assist refresh and player context")
+    parser.add_argument("--xhs-player-cache-hours", type=float, default=24.0)
+    parser.add_argument("--refresh-xhs-player-data", action="store_true", help="Refresh and attach XHS scorer/assist context. Intended for post-match runs only.")
+    parser.add_argument("--no-xhs-player-data", action="store_true", help="Disable XHS scorer/assist context entirely")
     parser.add_argument("--home-recent-xg-for", type=float)
     parser.add_argument("--home-recent-xg-against", type=float)
     parser.add_argument("--home-recent-xg-matches", type=int)
@@ -1353,6 +1546,7 @@ def main() -> None:
     summary_path = run_dir / "run_summary.md"
 
     teams = resolve_teams(args)
+    fixture_date = (teams.source or {}).get("date") or args.api_football_date
     venue_resolution = resolve_venue_assumption(args, teams)
     args.neutral = venue_resolution["neutral"]
     news_home, news_away = resolve_news_names(args, teams)
@@ -1369,13 +1563,32 @@ def main() -> None:
         context["match"]["fixture_date"] = teams.source.get("date")
         context["match"]["fixture_venue"] = teams.source.get("venue")
     context = deep_merge(context, load_worldcup_team_drilldown(args, teams))
+    context = deep_merge(context, load_pre_match_team_stats(args.home, args.away, fixture_date))
     if args.no_xhs_player_data:
         xhs_player_status = {"status": "disabled", "applied": False}
-    else:
+    elif args.refresh_xhs_player_data:
         xhs_player_status = xhs_player_data.refresh_player_data(
             Path(args.xhs_rank_file),
             Path(args.xhs_player_profiles_file),
             cache_hours=args.xhs_player_cache_hours,
+        )
+        context = deep_merge(
+            context,
+            xhs_player_data.build_match_player_context(
+                args.home,
+                args.away,
+                predictor.load_team_metadata(),
+                Path(args.xhs_rank_file),
+                Path(args.xhs_player_profiles_file),
+                xhs_player_status,
+            ),
+        )
+    else:
+        xhs_player_status = xhs_player_data.cached_player_data_status(
+            Path(args.xhs_rank_file),
+            Path(args.xhs_player_profiles_file),
+            max_age_hours=args.xhs_player_cache_hours,
+            prediction_date=fixture_date,
         )
         context = deep_merge(
             context,
@@ -1423,6 +1636,7 @@ def main() -> None:
     result = resolve_prediction(args, teams, context_path)
     result = apply_trusted_news_publication_gate(result, context)
     result["fotmob_xg_shadow"] = fotmob_xg_shadow
+    result["team_player_context"] = team_player_context_summary(context)
     result["workflow"].update(
         {
             "news_report": str(report_path.resolve()),
@@ -1506,6 +1720,7 @@ def main() -> None:
         "fotmob_xg_shadow": result.get("fotmob_xg_shadow"),
         "scrapling_xg": result.get("workflow", {}).get("scrapling_xg"),
         "worldcup_team_data": result.get("workflow", {}).get("worldcup_team_data"),
+        "team_player_context": result.get("team_player_context"),
         "odds_api_loaded": bool(args.the_odds_api_key),
         "market_value_analysis": result.get("market_value_analysis"),
         "multi_factor_view": result.get("multi_factor_view"),

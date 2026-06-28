@@ -200,6 +200,26 @@ class HttpInfrastructureTests(unittest.TestCase):
         self.assertEqual(request.call_count, 2)
         sleep.assert_called_once_with(3.0)
 
+    def test_timeout_retries_before_success(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache_path = Path(directory) / "payload.json"
+            with (
+                patch.object(http_cache, "request_json", side_effect=[TimeoutError("timed out"), {"ok": True}]) as request,
+                patch.object(http_cache.time, "sleep") as sleep,
+            ):
+                value = http_cache.fetch_cached_json(
+                    "https://example.test/data",
+                    cache_path,
+                    max_age_seconds=60,
+                    headers=http_cache.PREDICTOR_HEADERS,
+                    timeout=20,
+                    retries=2,
+                    backoff_base_seconds=2.0,
+                )
+        self.assertEqual(value, {"ok": True})
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(2.0)
+
     def test_repeated_429_uses_two_four_eight_second_backoff(self) -> None:
         errors = [
             HTTPError("https://example.test/data", 429, "Too Many Requests", {}, None)

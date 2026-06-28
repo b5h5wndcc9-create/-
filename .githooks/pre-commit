@@ -1,0 +1,35 @@
+#!/bin/bash
+# Pre-commit hook: run targeted + full tests before allowing commit.
+#
+# This hook calls scripts/run_precommit_tests.py which:
+#   1. Reads staged files from git diff --cached
+#   2. Runs targeted tests via .claude/scripts/run_targeted_tests.py
+#   3. Triggers full pytest -q for production model / snapshot / postmatch /
+#      backtest / model config / unmapped source / deleted-or-renamed files
+#   4. Skips tests for docs-only changes (docs/, README.md, *.md)
+#
+# NOT auto-enabled.  Run scripts/setup_test_hook.ps1 to install.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+VENV_PYTHON="$REPO_ROOT/.venv-deepseek-gateway/Scripts/python.exe"
+
+if [ ! -f "$VENV_PYTHON" ]; then
+    echo "[pre-commit] ERROR: venv Python not found at $VENV_PYTHON"
+    exit 1
+fi
+
+echo "[pre-commit] Running targeted + conditional full tests..."
+
+"$VENV_PYTHON" "$REPO_ROOT/scripts/run_precommit_tests.py" "$@"
+EXIT_CODE=$?
+
+if [ $EXIT_CODE -ne 0 ]; then
+    echo "[pre-commit] Tests failed. Commit blocked."
+    exit 1
+fi
+
+echo "[pre-commit] All tests passed."
+exit 0

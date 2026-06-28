@@ -2,8 +2,9 @@
 """Pure match-context signal calculations for football prediction.
 
 This module contains only stateless, side-effect-free functions that compute
-match-context adjustments (motivation, fatigue, playstyle, market value,
-competition table, tournament context, recent xG, etc.) from raw input data.
+match-context adjustments (motivation, fatigue, playstyle, climate, market
+value, competition table, tournament context, recent xG, etc.) from raw input
+data.
 
 Imports from football_model_core only; does not import worldcup_predictor.
 """
@@ -22,6 +23,21 @@ from football_model_core import (  # noqa: E402
 )
 
 ALLOWED_PLAYSTYLES = {"balanced", "possession", "low_block", "high_press", "counter_attack"}
+HOT_CLIMATE_ZONES = {"hot", "humid", "hot_humid", "tropical", "desert", "subtropical"}
+COLD_CLIMATE_ZONES = {"cold", "winter", "nordic"}
+HIGH_ALTITUDE_ZONES = {"altitude", "high_altitude"}
+
+
+def _normalized_set(value: object) -> set[str]:
+    if value is None:
+        return set()
+    if isinstance(value, str):
+        raw = [value]
+    elif isinstance(value, (list, tuple, set)):
+        raw = [str(item) for item in value]
+    else:
+        raw = [str(value)]
+    return {item.strip().lower().replace(" ", "_").replace("-", "_") for item in raw if item and item.strip()}
 
 
 def normalize_team_key(value: str | None) -> str:
@@ -536,6 +552,193 @@ def tactical_matchup_adjustment(home_style: str, away_style: str, home_strength:
         "total_goals_multiplier": round(total_goals_multiplier, 4),
         "dixon_coles_rho": round(rho, 4),
         "reasons": reasons,
+    }
+
+
+def climate_adaptation_adjustment(home_data: dict, away_data: dict, match_data: dict) -> dict:
+    """Convert explicit venue-climate evidence into conservative team deltas.
+
+    This only activates when the context supplies climate fields. It should not
+    infer heat, humidity, cold, or altitude from a venue label alone.
+    """
+    enabled = bool(match_data.get("enable_climate_adjustment", True))
+    climate = match_data.get("climate") if isinstance(match_data.get("climate"), dict) else {}
+    if not enabled:
+        return {"applied": False, "reasons": ["climate adjustment disabled"]}
+
+    climate_zones = _normalized_set(
+        climate.get("zone", climate.get("climate_zone", match_data.get("climate_zone")))
+    )
+    temperature_c = safe_optional_float(climate.get("temperature_c", match_data.get("temperature_c")))
+    humidity_pct = safe_optional_float(climate.get("humidity_percent", match_data.get("humidity_percent")))
+    altitude_m = safe_optional_float(climate.get("altitude_m", match_data.get("altitude_m")))
+
+    stressors: dict[str, float] = {}
+    if climate_zones & HOT_CLIMATE_ZONES or (temperature_c is not None and temperature_c >= 30.0):
+        stressors["heat"] = 8.0 if temperature_c is None else clamp((temperature_c - 27.0) * 1.8, 4.0, 12.0)
+    if humidity_pct is not None and humidity_pct >= 70.0 and (temperature_c is None or temperature_c >= 26.0):
+        stressors["humidity"] = clamp((humidity_pct - 60.0) * 0.18, 2.0, 7.0)
+    if climate_zones & HIGH_ALTITUDE_ZONES or (altitude_m is not None and altitude_m >= 1200.0):
+        stressors["altitude"] = 7.0 if altitude_m is None else clamp((altitude_m - 900.0) / 120.0, 3.0, 12.0)
+    if climate_zones & COLD_CLIMATE_ZONES or (temperature_c is not None and temperature_c <= 3.0):
+        stressors["cold"] = 4.0 if temperature_c is None else clamp((6.0 - temperature_c) * 0.9, 2.0, 8.0)
+
+    def side_adjustment(team_data: dict, side: str) -> dict:
+        team_zones = _normalized_set(team_data.get("climate_zone", team_data.get("home_climate_zone")))
+        adapted_zones = _normalized_set(team_data.get("adapted_climate_zones", team_data.get("climate_adapted_to")))
+        acclimatization_days = safe_optional_int(
+            team_data.get("acclimatization_days", team_data.get("days_in_venue"))
+        )
+        explicit = str(team_data.get("climate_adaptation", "")).strip().lower()
+        factor = 1.0
+        reasons: list[str] = []
+
+        if not stressors:
+            return {
+                "applied": False,
+                "elo_delta": 0.0,
+                "xg_multiplier": 1.0,
+                "adaptation_factor": 0.0,
+                "reasons": [f"{side}: no explicit climate stressor"],
+            }
+        if explicit in {"high", "good", "adapted", "native"}:
+            factor *= 0.35
+            reasons.append(f"{side}: explicit high climate adaptation")
+        elif explicit in {"medium", "moderate"}:
+            factor *= 0.65
+            reasons.append(f"{side}: explicit medium climate adaptation")
+        elif explicit in {"low", "poor", "unadapted"}:
+            factor *= 1.15
+            reasons.append(f"{side}: explicit low climate adaptation")
+
+        if climate_zones and (climate_zones & (team_zones | adapted_zones)):
+            factor *= 0.45
+            reasons.append(f"{side}: team climate profile overlaps venue")
+        elif climate_zones and (team_zones or adapted_zones):
+            factor *= 1.05
+            reasons.append(f"{side}: venue climate differs from team profile")
+
+        if acclimatization_days is not None:
+            if acclimatization_days >= 7:
+                factor *= 0.45
+                reasons.append(f"{side}: acclimatization days >= 7")
+            elif acclimatization_days >= 4:
+                factor *= 0.70
+                reasons.append(f"{side}: acclimatization days 4-6")
+            elif acclimatization_days <= 2:
+                factor *= 1.15
+                reasons.append(f"{side}: acclimatization days <= 2")
+
+        factor = clamp(factor, 0.0, 1.25)
+        raw_penalty = sum(stressors.values()) * factor
+        elo_delta = -clamp(raw_penalty, 0.0, 22.0)
+        xg_multiplier = 1.0 - clamp(raw_penalty * 0.0022, 0.0, 0.055)
+        return {
+            "applied": raw_penalty > 0,
+            "elo_delta": round(elo_delta, 2),
+            "xg_multiplier": round(xg_multiplier, 4),
+            "adaptation_factor": round(factor, 4),
+            "raw_penalty": round(raw_penalty, 2),
+            "reasons": reasons or [f"{side}: climate stressor with unknown adaptation"],
+        }
+
+    home_adj = side_adjustment(home_data, "home")
+    away_adj = side_adjustment(away_data, "away")
+    total_penalty = abs(safe_float(home_adj.get("elo_delta"), 0.0)) + abs(safe_float(away_adj.get("elo_delta"), 0.0))
+    shared_stress = bool(home_adj.get("applied") or away_adj.get("applied"))
+    total_goals_multiplier = 1.0 - clamp(total_penalty / 900.0, 0.0, 0.035) if shared_stress else 1.0
+    draw_probability_multiplier = 1.0 + clamp(total_penalty / 1100.0, 0.0, 0.025) if shared_stress else 1.0
+    return {
+        "applied": shared_stress,
+        "stressors": {key: round(value, 2) for key, value in stressors.items()},
+        "temperature_c": temperature_c,
+        "humidity_percent": humidity_pct,
+        "altitude_m": altitude_m,
+        "climate_zones": sorted(climate_zones),
+        "home": home_adj,
+        "away": away_adj,
+        "total_goals_multiplier": round(total_goals_multiplier, 4),
+        "draw_probability_multiplier": round(draw_probability_multiplier, 4),
+        "reasons": [*home_adj.get("reasons", []), *away_adj.get("reasons", [])],
+        "formula": "explicit climate stressors apply capped Elo penalty and small xG/tempo drag; no venue-name inference",
+    }
+
+
+def underdog_control_adjustment(home: TeamInput, away: TeamInput, home_data: dict, away_data: dict) -> dict:
+    """Model an evidenced underdog plan to lower variance through possession/control.
+
+    This is separate from generic possession-vs-low-block tactics. It requires a
+    material Elo gap and explicit strategy evidence for the weaker side.
+    """
+    home_signal = playstyle_signal(home_data, "home")
+    away_signal = playstyle_signal(away_data, "away")
+    elo_gap = home.elo - away.elo
+    if abs(elo_gap) < 150.0:
+        return {
+            "applied": False,
+            "reason": "ignored: Elo gap below underdog-control threshold",
+            "elo_gap": round(elo_gap, 2),
+            "home_signal": home_signal,
+            "away_signal": away_signal,
+            "total_goals_multiplier": 1.0,
+            "draw_probability_multiplier": 1.0,
+            "dixon_coles_rho": 0.0,
+        }
+
+    underdog_side = "away" if elo_gap > 0 else "home"
+    favorite_side = "home" if underdog_side == "away" else "away"
+    underdog_data = away_data if underdog_side == "away" else home_data
+    underdog_signal = away_signal if underdog_side == "away" else home_signal
+    strategy_values = _normalized_set(
+        underdog_data.get("strategy", underdog_data.get("tactical_plan", underdog_data.get("game_plan")))
+    )
+    explicit_control = bool(
+        underdog_data.get("underdog_control")
+        or underdog_data.get("avoid_stronger_opponent")
+        or strategy_values
+        & {"control_tempo", "reduce_variance", "avoid_stronger_opponent", "possession_to_defend", "protect_draw"}
+    )
+    effective_style = str(underdog_signal.get("effective_playstyle", "balanced"))
+    signal_strength = safe_float(underdog_signal.get("playstyle_strength"), 0.0)
+
+    if effective_style != "possession" or signal_strength <= 0 or not explicit_control:
+        return {
+            "applied": False,
+            "reason": "ignored: underdog possession-control plan lacks style strength or explicit strategy evidence",
+            "elo_gap": round(elo_gap, 2),
+            "underdog_side": underdog_side,
+            "home_signal": home_signal,
+            "away_signal": away_signal,
+            "total_goals_multiplier": 1.0,
+            "draw_probability_multiplier": 1.0,
+            "dixon_coles_rho": 0.0,
+        }
+
+    gap_strength = clamp((abs(elo_gap) - 150.0) / 250.0, 0.25, 1.0)
+    strength = clamp(signal_strength * gap_strength, 0.0, 1.0)
+    favorite_xg_multiplier = 1.0 - 0.055 * strength
+    underdog_xg_multiplier = 1.0 - 0.030 * strength
+    total_goals_multiplier = 1.0 - 0.090 * strength
+    draw_probability_multiplier = 1.0 + 0.120 * strength
+    rho = -0.030 * strength
+
+    return {
+        "applied": True,
+        "elo_gap": round(elo_gap, 2),
+        "underdog_side": underdog_side,
+        "favorite_side": favorite_side,
+        "signal_strength": round(strength, 4),
+        "home_xg_multiplier": round(underdog_xg_multiplier if underdog_side == "home" else favorite_xg_multiplier, 4),
+        "away_xg_multiplier": round(underdog_xg_multiplier if underdog_side == "away" else favorite_xg_multiplier, 4),
+        "total_goals_multiplier": round(total_goals_multiplier, 4),
+        "draw_probability_multiplier": round(draw_probability_multiplier, 4),
+        "dixon_coles_rho": round(rho, 4),
+        "home_signal": home_signal,
+        "away_signal": away_signal,
+        "reasons": [
+            f"{underdog_side}: evidenced possession-control plan against stronger opponent",
+            "Lower total goals, raise draw resistance, and slightly suppress favorite xG.",
+        ],
     }
 
 

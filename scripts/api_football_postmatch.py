@@ -7,18 +7,22 @@ import argparse
 import json
 import math
 import os
+import sys
 from collections import defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import worldcup_predictor as predictor
+import xhs_player_data
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_SNAPSHOT_ROOT = SCRIPT_DIR / "prediction_snapshots"
 DEFAULT_LEDGER = SCRIPT_DIR / "api_football_postmatch.latest.json"
 DEFAULT_RECENT_XG = SCRIPT_DIR / "api_football_recent_xg.latest.json"
+DEFAULT_XHS_RANK_FILE = SCRIPT_DIR / "xhs_shooters.latest.json"
+DEFAULT_XHS_PLAYER_PROFILES_FILE = SCRIPT_DIR / "xhs_worldcup_players.latest.json"
 COMPLETED_STATUSES = {"FT", "AET", "PEN"}
 OUTCOMES = ("home_win", "draw", "away_win")
 STAGE_PRIORITY = {"t_minus_1": 1, "t_minus_75": 2, "t_minus_15": 3}
@@ -38,6 +42,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--rolling-window", type=int, default=6)
     parser.add_argument("--monitor-min-sample", type=int, default=30)
     parser.add_argument("--tuning-min-sample", type=int, default=100)
+    parser.add_argument("--skip-xhs-player-refresh", action="store_true", help="Do not refresh XHS player rankings after all daily matches finish")
+    parser.add_argument("--xhs-rank-file", default=str(DEFAULT_XHS_RANK_FILE))
+    parser.add_argument("--xhs-player-profiles-file", default=str(DEFAULT_XHS_PLAYER_PROFILES_FILE))
+    parser.add_argument("--xhs-player-cache-hours", type=float, default=24.0)
     parser.add_argument("--pretty", action="store_true")
     return parser.parse_args()
 
@@ -194,6 +202,8 @@ def evaluate_snapshot(snapshot: dict | None, home_goals: int, away_goals: int) -
         "status": "evaluated",
         "stage": snapshot.get("stage"),
         "prediction_generated_at": snapshot.get("generated_at"),
+        "excluded_from_backtest": bool(snapshot.get("excluded_from_backtest", False)),
+        "exclusion_reason": snapshot.get("exclusion_reason"),
         "actual_outcome": outcome,
         "actual_score": score,
         "calibrated": probability_metrics(calibrated, outcome),
@@ -228,6 +238,7 @@ def completed_match_record(
     snapshot_path: str | None,
     timezone_name: str,
     stage_snapshots: dict[str, dict] | None = None,
+    detail_fetch_status: dict | None = None,
 ) -> dict | None:
     fixture = item.get("fixture") or {}
     status = (fixture.get("status") or {}).get("short")
@@ -265,6 +276,7 @@ def completed_match_record(
         "snapshot_path": snapshot_path,
         "evaluation": evaluate_snapshot(snapshot, home_goals, away_goals),
         "stage_evaluations": stage_evaluations,
+        "detail_fetch_status": detail_fetch_status or {"statistics": "loaded", "events": "loaded", "errors": []},
         "source": "API-Football",
     }
 
@@ -314,7 +326,7 @@ def stage_summary(matches: list[dict]) -> dict:
     grouped: dict[str, list[dict]] = defaultdict(list)
     for match in matches:
         for stage, evaluation in (match.get("stage_evaluations") or {}).items():
-            if evaluation.get("status") == "evaluated":
+            if evaluation.get("status") == "evaluated" and not evaluation.get("excluded_from_backtest"):
                 grouped[stage].append({"evaluation": evaluation})
     return {
         stage: {
@@ -344,7 +356,13 @@ def quality_summary(matches: list[dict], field: str) -> dict:
 
 
 def evaluation_summary(matches: list[dict], monitor_min_sample: int, tuning_min_sample: int) -> dict:
-    evaluated = [row for row in matches if (row.get("evaluation") or {}).get("status") == "evaluated"]
+    all_evaluated = [row for row in matches if (row.get("evaluation") or {}).get("status") == "evaluated"]
+    excluded = [row for row in all_evaluated if (row.get("evaluation") or {}).get("excluded_from_backtest")]
+    excluded_reason_counts: dict[str, int] = defaultdict(int)
+    for row in excluded:
+        reason = (row.get("evaluation") or {}).get("exclusion_reason") or "unknown"
+        excluded_reason_counts[str(reason)] += 1
+    evaluated = [row for row in all_evaluated if not (row.get("evaluation") or {}).get("excluded_from_backtest")]
     n = len(evaluated)
     if n < monitor_min_sample:
         sample_status = "insufficient_monitor_only"
@@ -354,6 +372,8 @@ def evaluation_summary(matches: list[dict], monitor_min_sample: int, tuning_min_
         sample_status = "eligible_for_tuning_review"
     return {
         "evaluated_matches": n,
+        "excluded_count": len(excluded),
+        "excluded_reason_counts": dict(sorted(excluded_reason_counts.items())),
         "sample_status": sample_status,
         "monitor_min_sample": monitor_min_sample,
         "tuning_min_sample": tuning_min_sample,
@@ -405,6 +425,97 @@ def is_target_competition(item: dict, league_id: int, season: int) -> bool:
     return str(league.get("id")) == str(league_id) and str(league.get("season")) == str(season)
 
 
+def expected_fixture_ids_from_snapshots(root: Path, target_date: str) -> set[int]:
+    """Scan prediction snapshots for the target date and return the set of
+    expected API-Football fixture ids found in their metadata."""
+    directory = root / target_date
+    if not directory.exists():
+        return set()
+    expected: set[int] = set()
+    for path in directory.rglob("*.json"):
+        try:
+            snapshot = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(snapshot, dict):
+            continue
+        fixture = snapshot.get("fixture") if isinstance(snapshot.get("fixture"), dict) else {}
+        prediction = snapshot.get("prediction") if isinstance(snapshot.get("prediction"), dict) else {}
+        workflow = prediction.get("workflow") if isinstance(prediction.get("workflow"), dict) else {}
+        for source in (fixture, workflow):
+            fid = source.get("api_football_fixture")
+            if fid is not None:
+                try:
+                    expected.add(int(fid))
+                    break
+                except (TypeError, ValueError):
+                    continue
+    return expected
+
+
+def refresh_xhs_player_data_after_completed_day(
+    *,
+    target_date: str,
+    enabled: bool,
+    all_completed: bool,
+    target_fixtures: int,
+    completed_fixtures: int,
+    incomplete_fixtures: list[dict],
+    previous_refreshes: dict,
+    rank_file: Path,
+    profiles_file: Path,
+    cache_hours: float,
+    gate_audit: dict | None = None,
+) -> dict:
+    if not enabled:
+        return {"status": "disabled", "applied": False}
+    if target_fixtures <= 0:
+        return {"status": "skipped_no_target_fixtures", "applied": False, "target_date": target_date}
+    if not all_completed:
+        return {
+            "status": "skipped_waiting_for_completed_day",
+            "applied": False,
+            "target_date": target_date,
+            "target_fixtures": target_fixtures,
+            "completed_fixtures": completed_fixtures,
+            "incomplete_fixtures": incomplete_fixtures,
+            "gate_audit": gate_audit,
+        }
+
+    previous = previous_refreshes.get(target_date) if isinstance(previous_refreshes, dict) else None
+    if isinstance(previous, dict) and previous.get("status") in {"refreshed", "fresh_cache"} and previous.get("applied"):
+        return {
+            "status": "skipped_already_refreshed_for_date",
+            "applied": False,
+            "target_date": target_date,
+            "previous_status": previous.get("status"),
+            "previous_updated_at": previous.get("updated_at") or previous.get("fetched_at"),
+        }
+
+    postmatch_meta = {
+        "target_date": target_date,
+        "trigger": xhs_player_data.POSTMATCH_REFRESH_TRIGGER,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "applied": True,
+    }
+    result = xhs_player_data.refresh_player_data(
+        rank_file, profiles_file,
+        cache_hours=cache_hours, force=True,
+        postmatch_meta=postmatch_meta,
+    )
+    result.update(
+        {
+            "target_date": target_date,
+            "trigger": xhs_player_data.POSTMATCH_REFRESH_TRIGGER,
+            "target_fixtures": target_fixtures,
+            "completed_fixtures": completed_fixtures,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "gate_audit": gate_audit,
+        }
+    )
+    return result
+
+
 def collect_date(
     *,
     target_date: str,
@@ -419,22 +530,40 @@ def collect_date(
     tuning_min_sample: int,
     league_id: int = 1,
     season: int = 2026,
+    refresh_xhs_players: bool = True,
+    xhs_rank_file: Path = DEFAULT_XHS_RANK_FILE,
+    xhs_player_profiles_file: Path = DEFAULT_XHS_PLAYER_PROFILES_FILE,
+    xhs_player_cache_hours: float = 24.0,
 ) -> dict:
     fixtures = predictor.api_football_get("fixtures", api_key, {"date": target_date, "timezone": timezone_name}, cache_hours)
     existing = {}
+    existing_payload = {}
+    previous_refreshes = {}
     if ledger_path.exists():
         try:
             existing_payload = json.loads(ledger_path.read_text(encoding="utf-8-sig"))
             existing = {int(row["fixture_id"]): row for row in existing_payload.get("matches") or []}
+            previous_refreshes = existing_payload.get("xhs_player_refreshes") or {}
         except (OSError, ValueError, KeyError, json.JSONDecodeError):
             existing = {}
+            existing_payload = {}
+            previous_refreshes = {}
     collected = 0
-    for item in fixtures.get("response") or []:
-        if not is_target_competition(item, league_id, season):
-            continue
+    target_items = [item for item in fixtures.get("response") or [] if is_target_competition(item, league_id, season)]
+    incomplete_fixtures = []
+    for item in target_items:
         fixture = item.get("fixture") or {}
         status = (fixture.get("status") or {}).get("short")
         if status not in COMPLETED_STATUSES:
+            teams = item.get("teams") or {}
+            incomplete_fixtures.append(
+                {
+                    "fixture_id": fixture.get("id"),
+                    "status": status,
+                    "home": (teams.get("home") or {}).get("name"),
+                    "away": (teams.get("away") or {}).get("name"),
+                }
+            )
             continue
         fixture_id = int(fixture["id"])
         teams = item.get("teams") or {}
@@ -449,8 +578,35 @@ def collect_date(
             snapshot_path = stage_snapshots[selected_stage]["path"]
         else:
             snapshot, snapshot_path = None, None
-        stats = predictor.api_football_get("fixtures/statistics", api_key, {"fixture": str(fixture_id)}, cache_hours)
-        events = predictor.api_football_get("fixtures/events", api_key, {"fixture": str(fixture_id)}, cache_hours)
+        detail_fetch_status = {"statistics": "loaded", "events": "loaded", "errors": []}
+        try:
+            stats = predictor.api_football_get("fixtures/statistics", api_key, {"fixture": str(fixture_id)}, cache_hours)
+        except Exception as exc:
+            stats = {"response": []}
+            detail_fetch_status["statistics"] = "failed"
+            detail_fetch_status["errors"].append(
+                {
+                    "endpoint": "fixtures/statistics",
+                    "fixture_id": fixture_id,
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                }
+            )
+            print(f"Warning: API-Football statistics fetch failed for fixture {fixture_id}: {exc}", file=sys.stderr)
+        try:
+            events = predictor.api_football_get("fixtures/events", api_key, {"fixture": str(fixture_id)}, cache_hours)
+        except Exception as exc:
+            events = {"response": []}
+            detail_fetch_status["events"] = "failed"
+            detail_fetch_status["errors"].append(
+                {
+                    "endpoint": "fixtures/events",
+                    "fixture_id": fixture_id,
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                }
+            )
+            print(f"Warning: API-Football events fetch failed for fixture {fixture_id}: {exc}", file=sys.stderr)
         record = completed_match_record(
             item,
             stats,
@@ -459,17 +615,75 @@ def collect_date(
             snapshot_path,
             timezone_name,
             stage_snapshots=stage_snapshots,
+            detail_fetch_status=detail_fetch_status,
         )
         if record:
             existing[fixture_id] = record
             collected += 1
     matches = sorted(existing.values(), key=lambda row: (str(row.get("kickoff")), int(row.get("fixture_id", 0))))
+    target_fixtures = len(target_items)
+    completed_fixtures = target_fixtures - len(incomplete_fixtures)
+
+    # Conservative guard: compare returned fixture ids against expected
+    # ids from prediction snapshots so a partial provider response cannot
+    # trigger XHS refresh early.
+    expected_ids = expected_fixture_ids_from_snapshots(snapshot_root, target_date)
+    returned_ids = {
+        int((item.get("fixture") or {}).get("id"))
+        for item in target_items
+        if (item.get("fixture") or {}).get("id") is not None
+    }
+    missing_expected = expected_ids - returned_ids
+    gate_audit: dict = {}
+    if missing_expected:
+        all_completed_safe = False
+        gate_audit = {
+            "status": "incomplete",
+            "reason": "expected_fixtures_missing_from_provider_response",
+            "missing_expected_fixture_ids": sorted(missing_expected),
+            "expected_count": len(expected_ids),
+            "returned_count": len(returned_ids),
+        }
+    elif not expected_ids:
+        all_completed_safe = False
+        gate_audit = {
+            "status": "unverified",
+            "reason": "no_expected_fixture_list_from_prediction_snapshots",
+            "all_completed_from_provider": target_fixtures > 0 and not incomplete_fixtures,
+        }
+    else:
+        all_completed_safe = target_fixtures > 0 and not incomplete_fixtures
+        gate_audit = {
+            "status": "verified",
+            "expected_count": len(expected_ids),
+            "returned_count": len(returned_ids),
+            "all_ids_present": True,
+        }
+
+    xhs_player_refresh = refresh_xhs_player_data_after_completed_day(
+        target_date=target_date,
+        enabled=refresh_xhs_players,
+        all_completed=all_completed_safe,
+        target_fixtures=target_fixtures,
+        completed_fixtures=completed_fixtures,
+        incomplete_fixtures=incomplete_fixtures,
+        previous_refreshes=previous_refreshes,
+        rank_file=xhs_rank_file,
+        profiles_file=xhs_player_profiles_file,
+        cache_hours=xhs_player_cache_hours,
+        gate_audit=gate_audit,
+    )
+    xhs_player_refreshes = dict(previous_refreshes) if isinstance(previous_refreshes, dict) else {}
+    if xhs_player_refresh.get("status") in {"refreshed", "fresh_cache", "degraded_stale_cache", "failed"}:
+        xhs_player_refreshes[target_date] = xhs_player_refresh
     ledger = {
         "schema_version": 1,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "source": "API-Football",
         "matches": matches,
         "summary": evaluation_summary(matches, monitor_min_sample, tuning_min_sample),
+        "xhs_player_refresh": xhs_player_refresh,
+        "xhs_player_refreshes": xhs_player_refreshes,
     }
     atomic_write_json(ledger_path, ledger)
     recent_xg = build_recent_xg(matches, rolling_window)
@@ -483,6 +697,7 @@ def collect_date(
         "ledger": str(ledger_path.resolve()),
         "recent_xg": str(recent_xg_path.resolve()),
         "recent_xg_teams": len(recent_xg["teams"]),
+        "xhs_player_refresh": xhs_player_refresh,
     }
 
 
@@ -505,6 +720,10 @@ def main() -> None:
         tuning_min_sample=max(args.monitor_min_sample, args.tuning_min_sample),
         league_id=args.league_id,
         season=args.season,
+        refresh_xhs_players=not args.skip_xhs_player_refresh,
+        xhs_rank_file=Path(args.xhs_rank_file),
+        xhs_player_profiles_file=Path(args.xhs_player_profiles_file),
+        xhs_player_cache_hours=args.xhs_player_cache_hours,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2 if args.pretty else None))
 

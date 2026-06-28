@@ -1,0 +1,24 @@
+{
+  "sources": {
+    "football_data": {
+      "name": "Football-Data.org",
+      "supports_historical_results": true,
+      "requires_api_key_env": "FOOTBALL_DATA_API_KEY"
+    },
+    "football_data_local": {
+      "name": "Local CSV/JSON historical fixture file",
+      "supports_historical_results": true,
+      "requires_api_key_env": null
+    },
+    "github_international_results": {
+      "name": "martj42/international_results via GitHub API blob",
+      "supports_historical_results": true,
+      "requires_api_key_env": null
+    },
+    "api_football": {
+      "name": "API-Football",
+      "supports_historical_results": true,
+      "requires_api_key_env": "API_FOOTBALL_KEY"
+    }
+  }
+}

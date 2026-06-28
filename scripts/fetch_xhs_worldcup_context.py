@@ -29,6 +29,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--out", default=str(Path(__file__).resolve().parent / "today_context.latest.json"))
     parser.add_argument("--cache-html", default=str(Path(__file__).resolve().parent / "cache" / "xhs_worldcup_schedule.html"))
     parser.add_argument("--rank-file", default=str(DEFAULT_RANK_FILE), help="Optional local JSON with XHS shooters/assists rankings")
+    parser.add_argument("--no-rank-data", action="store_true", help="Do not attach local scorer/assist rankings to prediction context")
     parser.add_argument("--pretty", action="store_true")
     return parser.parse_args()
 
@@ -363,7 +364,7 @@ def main() -> None:
     cache_path.write_text(html, encoding="utf-8")
     state = extract_setup_state(html)
     calendar_data = find_calendar_data(state)
-    context = build_context(calendar_data, args.rank_file)
+    context = build_context(calendar_data, None if args.no_rank_data else args.rank_file)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(context, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -70,6 +70,8 @@ from football_context_signals import (  # noqa: E402
     playstyle_evidence_present,
     playstyle_signal,
     tactical_matchup_adjustment,
+    climate_adaptation_adjustment,
+    underdog_control_adjustment,
     recent_xg_matchup,
     recent_xg_blend_weight,
     blend_recent_xg,
@@ -95,6 +97,7 @@ API_FOOTBALL_RETRIES = 3
 API_FOOTBALL_BACKOFF_BASE_SECONDS = 2.0
 API_FOOTBALL_THROTTLE_STATE = DEFAULT_CACHE_DIR / ".api_football_last_request"
 _API_FOOTBALL_THROTTLE_LOCK = threading.Lock()
+THROTTLE_STATE_REPLACE_RETRIES = 3
 FOOTBALL_DATA_BASE_URL = "https://api.football-data.org/v4"
 FOTMOB_BASE_URL = "https://www.fotmob.com/api"
 THE_ODDS_API_WORLD_CUP_URL = "https://api.the-odds-api.com/v4/sports/soccer_fifa_world_cup/odds/?apiKey={api_key}&regions=eu&markets=h2h"
@@ -694,6 +697,12 @@ def dynamic_market_weight_shadow(
         ),
         "candidate_probabilities": probability_percentages(candidate) if candidate else None,
     }
+
+
+def build_lineup_shadow_prediction(base_prediction: dict, lineup_projection: dict) -> dict:
+    from lineup_shadow import build_lineup_shadow_prediction as _build_lineup_shadow_prediction
+
+    return _build_lineup_shadow_prediction(base_prediction, lineup_projection)
 
 
 def context_news_status(context: MatchContext | None) -> str:
@@ -1333,9 +1342,21 @@ def wait_for_api_football_slot(
         temporary_path = state_path.with_name(f"{state_path.name}.{os.getpid()}.tmp")
         try:
             temporary_path.write_text(f"{request_started:.6f}", encoding="utf-8")
-            os.replace(temporary_path, state_path)
+            replace_throttle_state(temporary_path, state_path)
         finally:
             temporary_path.unlink(missing_ok=True)
+
+
+def replace_throttle_state(source: Path, target: Path) -> None:
+    for attempt in range(THROTTLE_STATE_REPLACE_RETRIES):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == THROTTLE_STATE_REPLACE_RETRIES - 1:
+                raise
+            # ponytail: Windows can briefly lock this shared state file; retry before failing the whole batch.
+            time.sleep(0.1 * (attempt + 1))
 
 
 def api_football_get(endpoint: str, api_key: str, params: dict[str, str], cache_hours: float) -> dict:
@@ -1443,6 +1464,24 @@ def api_football_context(api_key: str | None, fixture_id: int | None, cache_hour
             "formation": row.get("formation"),
             "start_xi_count": len(row.get("startXI") or []),
             "substitute_count": len(row.get("substitutes") or []),
+            "starters": [
+                {
+                    "player_id": (player_row.get("player") or {}).get("id"),
+                    "player_name": (player_row.get("player") or {}).get("name"),
+                    "role": (player_row.get("player") or {}).get("pos"),
+                }
+                for player_row in row.get("startXI") or []
+                if isinstance(player_row, dict) and isinstance(player_row.get("player"), dict)
+            ],
+            "substitutes": [
+                {
+                    "player_id": (player_row.get("player") or {}).get("id"),
+                    "player_name": (player_row.get("player") or {}).get("name"),
+                    "role": (player_row.get("player") or {}).get("pos"),
+                }
+                for player_row in row.get("substitutes") or []
+                if isinstance(player_row, dict) and isinstance(player_row.get("player"), dict)
+            ],
             "lineup_type": "confirmed",
         }
         for row in lineup_rows
@@ -1616,6 +1655,8 @@ def build_match_context(
     )
     tactical_adjustment["home_signal"] = home_playstyle_signal
     tactical_adjustment["away_signal"] = away_playstyle_signal
+    climate_adjustment = climate_adaptation_adjustment(home_data, away_data, match_data)
+    underdog_control_context = underdog_control_adjustment(home, away, home_data, away_data)
     matchup_home_recent_xg, matchup_away_recent_xg, recent_xg_details = recent_xg_matchup(home_data, away_data)
     home_recent_xg_weight, home_recent_xg_weight_details = recent_xg_blend_weight(home_data, model_params)
     away_recent_xg_weight, away_recent_xg_weight_details = recent_xg_blend_weight(away_data, model_params)
@@ -1721,6 +1762,7 @@ def build_match_context(
         + home_mot_elo
         + home_fatigue_elo
         + safe_float(home_competition_adjustment.get("elo_delta"), 0.0)
+        + safe_float(climate_adjustment.get("home", {}).get("elo_delta"), 0.0)
     )
     away_elo_delta = (
         safe_float(away_data.get("elo_delta"), 0.0)
@@ -1732,6 +1774,7 @@ def build_match_context(
         + away_mot_elo
         + away_fatigue_elo
         + safe_float(away_competition_adjustment.get("elo_delta"), 0.0)
+        + safe_float(climate_adjustment.get("away", {}).get("elo_delta"), 0.0)
     )
     home_xg_delta = (
         safe_float(home_data.get("xg_delta"), 0.0)
@@ -1756,6 +1799,12 @@ def build_match_context(
         group_adjustment.get("total_goals_multiplier"),
         1.0,
     ) * safe_float(
+        climate_adjustment.get("total_goals_multiplier"),
+        1.0,
+    ) * safe_float(
+        underdog_control_context.get("total_goals_multiplier"),
+        1.0,
+    ) * safe_float(
         tactical_adjustment.get("total_goals_multiplier"),
         1.0,
     ) * safe_float(
@@ -1770,6 +1819,12 @@ def build_match_context(
         1.0,
     ) * safe_float(
         group_adjustment.get("draw_probability_multiplier"),
+        1.0,
+    ) * safe_float(
+        climate_adjustment.get("draw_probability_multiplier"),
+        1.0,
+    ) * safe_float(
+        underdog_control_context.get("draw_probability_multiplier"),
         1.0,
     ) * safe_float(
         home_competition_adjustment.get("draw_probability_multiplier"),
@@ -1787,9 +1842,18 @@ def build_match_context(
     ) + safe_float(
         tactical_adjustment.get("dixon_coles_rho"),
         0.0,
+    ) + safe_float(
+        underdog_control_context.get("dixon_coles_rho"),
+        0.0,
     )
     home_xg_multiplier = safe_float(home_data.get("xg_multiplier"), 1.0) * safe_float(
         group_adjustment.get("home", {}).get("xg_multiplier"),
+        1.0,
+    ) * safe_float(
+        climate_adjustment.get("home", {}).get("xg_multiplier"),
+        1.0,
+    ) * safe_float(
+        underdog_control_context.get("home_xg_multiplier"),
         1.0,
     ) * safe_float(
         home_competition_adjustment.get("xg_multiplier"),
@@ -1797,6 +1861,12 @@ def build_match_context(
     )
     away_xg_multiplier = safe_float(away_data.get("xg_multiplier"), 1.0) * safe_float(
         group_adjustment.get("away", {}).get("xg_multiplier"),
+        1.0,
+    ) * safe_float(
+        climate_adjustment.get("away", {}).get("xg_multiplier"),
+        1.0,
+    ) * safe_float(
+        underdog_control_context.get("away_xg_multiplier"),
         1.0,
     ) * safe_float(
         away_competition_adjustment.get("xg_multiplier"),
@@ -1827,6 +1897,8 @@ def build_match_context(
             "reasons": fatigue_reasons,
         },
         "tactical_context": tactical_adjustment,
+        "climate_context": climate_adjustment,
+        "underdog_control_context": underdog_control_context,
         "recent_xg_context": {
             "home_recent_xg": home_recent_xg,
             "away_recent_xg": away_recent_xg,

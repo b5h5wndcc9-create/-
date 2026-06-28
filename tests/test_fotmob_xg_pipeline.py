@@ -189,7 +189,8 @@ class FotMobXgPipelineTests(unittest.TestCase):
             )["stage"]
 
         self.assertEqual(classify(15), "t_minus_15")
-        self.assertEqual(classify(40), "outside_window")
+        self.assertEqual(classify(40), "t_minus_15")
+        self.assertEqual(classify(51), "t_minus_75")
         self.assertEqual(classify(75), "t_minus_75")
         self.assertEqual(classify(300), "outside_window")
         self.assertEqual(classify(24 * 60), "t_minus_1")

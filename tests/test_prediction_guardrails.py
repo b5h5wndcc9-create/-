@@ -156,6 +156,115 @@ class PredictionGuardrailTests(unittest.TestCase):
         with patch.object(sys, "argv", ["predict_today_matches.py"]):
             args = predict_today_matches.parse_args()
         self.assertEqual(Path(args.recent_xg_file).resolve(), predict_today_matches.DEFAULT_RECENT_XG_FILE.resolve())
+        self.assertFalse(args.refresh_xhs_player_data)
+
+    def test_batch_uses_xhs_postmatch_cache_by_default_without_refresh(self) -> None:
+        with patch.object(sys, "argv", ["predict_today_matches.py"]):
+            args = predict_today_matches.parse_args()
+        with patch.object(
+            predict_today_matches.xhs_player_data,
+            "cached_player_data_status",
+            return_value={"status": "postmatch_cache", "applied": True},
+        ) as cache_status, patch.object(
+            predict_today_matches.xhs_player_data,
+            "refresh_player_data",
+            side_effect=AssertionError("pre-match should not refresh XHS player data"),
+        ):
+            result = predict_today_matches.refresh_xhs_player_data(args)
+        self.assertEqual(result["status"], "postmatch_cache")
+        self.assertTrue(result["applied"])
+        cache_status.assert_called_once()
+        self.assertEqual(cache_status.call_args.kwargs["prediction_date"], args.date)
+
+    def test_xhs_context_refresh_omits_rank_data_when_player_refresh_deferred(self) -> None:
+        args = SimpleNamespace(
+            no_xhs_context=False,
+            manual_context_file=None,
+            xhs_context_file="context.json",
+            xhs_schedule_url="https://example.invalid/xhs",
+            xhs_rank_file="rank.json",
+        )
+        player_status = {"status": "missing_postmatch_cache", "applied": False}
+        with patch.object(predict_today_matches.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = "{}"
+            result = predict_today_matches.refresh_xhs_context(args, player_status)
+        cmd = run.call_args[0][0]
+        self.assertIn("--no-rank-data", cmd)
+        self.assertNotIn("--rank-file", cmd)
+        self.assertEqual(result["status"], "loaded")
+
+    def test_xhs_context_refresh_passes_rank_file_when_player_data_applied(self) -> None:
+        args = SimpleNamespace(
+            no_xhs_context=False,
+            manual_context_file=None,
+            xhs_context_file="context.json",
+            xhs_schedule_url="https://example.invalid/xhs",
+            xhs_rank_file="rank.json",
+        )
+        player_status = {"status": "postmatch_cache", "applied": True}
+        with patch.object(predict_today_matches.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = "{}"
+            result = predict_today_matches.refresh_xhs_context(args, player_status)
+        cmd = run.call_args[0][0]
+        self.assertIn("--rank-file", cmd)
+        self.assertNotIn("--no-rank-data", cmd)
+        self.assertEqual(result["status"], "loaded")
+
+    def test_one_click_defers_xhs_player_refresh_by_default(self) -> None:
+        with patch.object(sys, "argv", ["one_click_predict.py", "France", "Iraq"]):
+            args = one_click_predict.parse_args()
+        self.assertFalse(args.refresh_xhs_player_data)
+
+    def test_one_click_passes_fixture_date_to_cached_xhs_player_status(self) -> None:
+        result = {
+            "workflow": {},
+            "data_quality": {"confidence_grade": "C"},
+            "top_scores": [{"score": "1-0", "probability": "20.0%"}],
+            "score_recommendation": {},
+            "expected_goals": {"home": 1.0, "away": 0.8},
+            "raw_probabilities": {},
+        }
+        teams = one_click_predict.ResolvedTeams(
+            home=worldcup_predictor.TeamInput("France", 1900, code="FR"),
+            away=worldcup_predictor.TeamInput("Iraq", 1500, code="IQ"),
+            source={"date": "2026-06-24"},
+            warning=None,
+            elo_status="resolved",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            argv = [
+                "one_click_predict.py",
+                "France",
+                "Iraq",
+                "--out-dir",
+                tmp_dir,
+                "--skip-team-profiles",
+                "--api-football-date",
+                "2026-06-24",
+            ]
+            with patch.object(sys, "argv", argv), patch.object(one_click_predict, "resolve_teams", return_value=teams), patch.object(
+                one_click_predict, "collect_news_context", return_value=({"match": {}}, [], SimpleNamespace(write_report=lambda *args, **kwargs: None))
+            ), patch.object(one_click_predict, "load_worldcup_team_drilldown", return_value={}), patch(
+                "builtins.print"
+            ), patch.object(one_click_predict, "prepare_scrapling_recent_xg", return_value=(None, {"status": "disabled"})), patch.object(
+                one_click_predict, "load_recent_xg_context", return_value={}
+            ), patch.object(one_click_predict, "load_manual_context", return_value={}), patch.object(
+                one_click_predict, "load_fotmob_xg_shadow", return_value={"status": "missing"}
+            ), patch.object(one_click_predict, "resolve_prediction", return_value=result), patch.object(
+                one_click_predict, "apply_trusted_news_publication_gate", side_effect=lambda prediction, context: prediction
+            ), patch.object(one_click_predict, "build_xhs_note", return_value="note"), patch.object(
+                one_click_predict, "write_run_summary"
+            ), patch.object(one_click_predict.profiles, "build_profiles", side_effect=AssertionError("profiles should be skipped")), patch.object(
+                one_click_predict.xhs_player_data,
+                "cached_player_data_status",
+                return_value={"status": "missing_postmatch_cache", "applied": False},
+            ) as cache_status:
+                one_click_predict.main()
+
+        self.assertEqual(cache_status.call_args.kwargs["prediction_date"], "2026-06-24")
 
     def test_football_data_context_maps_confirmed_lineup(self) -> None:
         payload = {
@@ -202,6 +311,25 @@ class PredictionGuardrailTests(unittest.TestCase):
         with_formations = worldcup_predictor.predict(home, away, neutral=True, context=context)
         self.assertEqual(with_formations["probabilities_float"], baseline["probabilities_float"])
         self.assertEqual(with_formations["expected_goals"], baseline["expected_goals"])
+
+    def test_lineup_shadow_builder_does_not_change_production_prediction(self) -> None:
+        base_prediction = {
+            "probabilities_float": {"home_win": 0.5, "draw": 0.3, "away_win": 0.2},
+            "expected_goals": {"home": 1.4, "away": 0.8},
+        }
+        before = json.loads(json.dumps(base_prediction))
+        shadow = worldcup_predictor.build_lineup_shadow_prediction(
+            base_prediction,
+            {
+                "home": [{"player_name": "Starter", "start_probability": 1.0, "availability_probability": 1.0}],
+                "away": [],
+            },
+        )
+        self.assertEqual(base_prediction, before)
+        self.assertTrue(shadow["enabled"])
+        self.assertFalse(shadow["applied_to_model"])
+        self.assertEqual(shadow["model_weight"], 0.0)
+        self.assertEqual(shadow["readiness"], "collecting_only")
 
     def test_data_quality_requires_two_complete_lineups_for_confirmed_status(self) -> None:
         context = worldcup_predictor.MatchContext(
@@ -377,6 +505,67 @@ class PredictionGuardrailTests(unittest.TestCase):
         self.assertEqual(audit["home_weight"], 0.125)
         self.assertEqual(audit["away_weight"], 0.125)
         self.assertEqual(audit["weight_policy"], "pair_min")
+
+    def test_climate_adaptation_adjustment_requires_explicit_stressor_and_affects_context(self) -> None:
+        home = worldcup_predictor.TeamInput("Mexico", 1840.0, code="MX")
+        away = worldcup_predictor.TeamInput("Norway", 1800.0, code="NO")
+        baseline = worldcup_predictor.build_match_context(home, away, {"home": {}, "away": {}, "match": {}}, {})
+        climate = worldcup_predictor.build_match_context(
+            home,
+            away,
+            {
+                "match": {
+                    "climate": {
+                        "zone": "hot_humid",
+                        "temperature_c": 32,
+                        "humidity_percent": 78,
+                    }
+                },
+                "home": {
+                    "climate_zone": "hot_humid",
+                    "climate_adaptation": "high",
+                    "acclimatization_days": 7,
+                },
+                "away": {
+                    "climate_zone": "cold",
+                    "climate_adaptation": "low",
+                    "acclimatization_days": 1,
+                },
+            },
+            {},
+        )
+        audit = climate.summary["climate_context"]
+        self.assertTrue(audit["applied"])
+        self.assertLess(audit["away"]["elo_delta"], audit["home"]["elo_delta"])
+        self.assertLess(climate.away_xg_multiplier, baseline.away_xg_multiplier)
+        self.assertLess(climate.total_goals_multiplier, baseline.total_goals_multiplier)
+        self.assertGreater(climate.draw_probability_multiplier, baseline.draw_probability_multiplier)
+
+    def test_underdog_possession_control_lowers_tempo_when_evidence_is_present(self) -> None:
+        home = worldcup_predictor.TeamInput("Brazil", 1950.0, code="BR")
+        away = worldcup_predictor.TeamInput("Haiti", 1600.0, code="HT")
+        baseline = worldcup_predictor.build_match_context(home, away, {"home": {}, "away": {}, "match": {}}, {})
+        control = worldcup_predictor.build_match_context(
+            home,
+            away,
+            {
+                "home": {},
+                "away": {
+                    "playstyle": "possession",
+                    "playstyle_confidence": "high",
+                    "playstyle_evidence": ["coach says team will keep the ball to slow the game"],
+                    "strategy": "control_tempo",
+                },
+            },
+            {},
+        )
+        audit = control.summary["underdog_control_context"]
+        self.assertTrue(audit["applied"])
+        self.assertEqual(audit["underdog_side"], "away")
+        self.assertLess(control.home_xg_multiplier, baseline.home_xg_multiplier)
+        self.assertLess(control.away_xg_multiplier, baseline.away_xg_multiplier)
+        self.assertLess(control.total_goals_multiplier, baseline.total_goals_multiplier)
+        self.assertGreater(control.draw_probability_multiplier, baseline.draw_probability_multiplier)
 
     def test_venue_auto_applies_home_advantage_for_host_at_home(self) -> None:
         teams = one_click_predict.ResolvedTeams(
@@ -569,6 +758,52 @@ class PredictionGuardrailTests(unittest.TestCase):
         self.assertIn("--api-football-date", cmd)
         date_index = cmd.index("--api-football-date")
         self.assertEqual(cmd[date_index + 1], "2026-06-23")
+
+    def test_tomorrow_fixtures_prefer_xhs_shanghai_date(self) -> None:
+        payload = {
+            "fixtures": [
+                {
+                    "home": "Argentina",
+                    "away": "Austria",
+                    "date": "2026-06-23",
+                    "source": "xhs",
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "context.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with patch.object(predict_tomorrow_matches, "XHS_CONTEXT", path):
+                with patch.object(
+                    predict_tomorrow_matches.predictor,
+                    "load_elo_data",
+                    side_effect=AssertionError("World Elo fallback should not run"),
+                ):
+                    fixtures = predict_tomorrow_matches.load_fixtures("2026-06-23")
+        self.assertEqual(len(fixtures), 1)
+        self.assertEqual(fixtures[0]["home"], "Argentina")
+        self.assertEqual(fixtures[0]["away"], "Austria")
+        self.assertEqual(fixtures[0]["source"], "xhs")
+
+    def test_tomorrow_fixtures_fall_back_to_world_elo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            missing = Path(tmp_dir) / "missing.json"
+            with patch.object(predict_tomorrow_matches, "XHS_CONTEXT", missing):
+                with patch.object(
+                    predict_tomorrow_matches.predictor,
+                    "load_elo_data",
+                    return_value={
+                        "fixtures": [
+                            {
+                                "home": "Colombia",
+                                "away": "DR Congo",
+                                "date": "2026-06-23",
+                            }
+                        ]
+                    },
+                ):
+                    fixtures = predict_tomorrow_matches.load_fixtures("2026-06-23")
+        self.assertEqual(fixtures[0]["home"], "Colombia")
 
     def test_single_sided_legacy_recent_true_xg_disabled_by_pair_coverage(self) -> None:
         """Fix 2: a single-sided legacy recent_true_xg must never leave either

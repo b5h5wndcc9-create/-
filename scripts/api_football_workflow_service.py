@@ -33,6 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--season", type=int, default=2026)
     parser.add_argument("--recent-xg-file", default=str(DEFAULT_RECENT_XG))
     parser.add_argument("--snapshot-root", default=str(DEFAULT_SNAPSHOT_ROOT))
+    parser.add_argument("--snapshot-stage", choices=("auto", "t_minus_1", "t_minus_75", "t_minus_15"), default="auto")
     parser.add_argument("--window-out", default=str(DEFAULT_WINDOW_OUT))
     parser.add_argument("--ledger", default=str(api_football_postmatch.DEFAULT_LEDGER))
     parser.add_argument("--rolling-window", type=int, default=6)
@@ -88,8 +89,12 @@ def confirmed_lineups(payload: dict, expected_teams: list[str] | None = None) ->
 
 
 def t15_snapshot_exists(root: Path, target_date: str, fixture: dict) -> bool:
+    return snapshot_exists(root, target_date, fixture, "t_minus_15")
+
+
+def snapshot_exists(root: Path, target_date: str, fixture: dict, stage: str) -> bool:
     match_slug = f"{prediction_snapshots.safe_slug(fixture.get('home'))}_vs_{prediction_snapshots.safe_slug(fixture.get('away'))}"
-    directory = root / target_date / match_slug / "t_minus_15"
+    directory = root / target_date / match_slug / stage
     return directory.exists() and any(directory.glob("*.json"))
 
 
@@ -101,6 +106,7 @@ def prediction_command(
     recent_xg_file: Path,
     snapshot_root: Path,
     window_out: Path,
+    snapshot_stage: str = "t_minus_15",
     snapshot_trigger: str = "confirmed_lineups",
 ) -> list[str]:
     command = [
@@ -119,7 +125,7 @@ def prediction_command(
         "--live-cache-hours",
         "0",
         "--snapshot-stage",
-        "t_minus_15",
+        snapshot_stage,
         "--snapshot-trigger",
         snapshot_trigger,
         "--snapshot-dir",
@@ -138,25 +144,33 @@ def service_t15(args: argparse.Namespace, fixture_payload: dict) -> list[dict]:
     snapshot_root = Path(args.snapshot_root)
     recent_xg_file = Path(args.recent_xg_file)
     window_out = Path(args.window_out)
+    requested_stage = getattr(args, "snapshot_stage", "auto")
     for item in fixture_payload.get("response") or []:
         if not api_football_postmatch.is_target_competition(item, args.league_id, args.season):
             continue
         fixture = fixture_view(item, args.date)
-        stage = prediction_snapshots.classify_snapshot_stage(fixture, args.date, args.timezone, override="auto")
-        if stage.get("stage") != "t_minus_15":
+        stage = prediction_snapshots.classify_snapshot_stage(fixture, args.date, args.timezone, override=requested_stage)
+        stage_name = stage.get("stage")
+        if requested_stage == "auto" and stage_name != "t_minus_15":
+            continue
+        if stage_name not in prediction_snapshots.VALID_STAGES:
+            results.append({"fixture_id": fixture.get("api_football_fixture"), "status": "skipped_outside_snapshot_window", "stage": stage})
             continue
         fixture_id = int(fixture["api_football_fixture"])
-        if t15_snapshot_exists(snapshot_root, args.date, fixture):
-            results.append({"fixture_id": fixture_id, "status": "skipped_existing_t_minus_15", "stage": stage})
+        if snapshot_exists(snapshot_root, args.date, fixture, str(stage_name)):
+            results.append({"fixture_id": fixture_id, "status": f"skipped_existing_{stage_name}", "stage": stage})
             continue
-        lineups_payload = predictor.api_football_get("fixtures/lineups", args.api_football_key, {"fixture": str(fixture_id)}, 0.0)
-        lineup_status = confirmed_lineups(lineups_payload, [str(fixture.get("home") or ""), str(fixture.get("away") or "")])
-        minutes_to_kickoff = float(stage.get("minutes_to_kickoff") or 0.0)
-        fallback_due = not lineup_status["confirmed"] and 0.0 < minutes_to_kickoff <= 5.0
-        if not lineup_status["confirmed"] and not fallback_due:
-            results.append({"fixture_id": fixture_id, "status": "waiting_for_confirmed_lineups", "stage": stage, "lineups": lineup_status})
-            continue
-        snapshot_trigger = "t_minus_5_fallback" if fallback_due else "confirmed_lineups"
+        lineup_status = {"status": "not_required_for_stage", "lineup_confirmed": False, "missing_lineup_teams": []}
+        fallback_due = False
+        if stage_name == "t_minus_15":
+            lineups_payload = predictor.api_football_get("fixtures/lineups", args.api_football_key, {"fixture": str(fixture_id)}, 0.0)
+            lineup_status = confirmed_lineups(lineups_payload, [str(fixture.get("home") or ""), str(fixture.get("away") or "")])
+            minutes_to_kickoff = float(stage.get("minutes_to_kickoff") or 0.0)
+            fallback_due = not lineup_status["confirmed"] and 0.0 < minutes_to_kickoff <= 5.0
+            if not lineup_status["confirmed"] and not fallback_due:
+                results.append({"fixture_id": fixture_id, "status": "waiting_for_confirmed_lineups", "stage": stage, "lineups": lineup_status})
+                continue
+        snapshot_trigger = "t_minus_5_fallback" if fallback_due else "confirmed_lineups" if stage_name == "t_minus_15" else "scheduled_window"
         command = prediction_command(
             target_date=args.date,
             timezone_name=args.timezone,
@@ -164,6 +178,7 @@ def service_t15(args: argparse.Namespace, fixture_payload: dict) -> list[dict]:
             recent_xg_file=recent_xg_file,
             snapshot_root=snapshot_root,
             window_out=window_out,
+            snapshot_stage=str(stage_name),
             snapshot_trigger=snapshot_trigger,
         )
         if args.dry_run:

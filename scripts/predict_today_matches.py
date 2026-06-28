@@ -63,8 +63,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--xhs-context-file", default=str(DEFAULT_XHS_CONTEXT_FILE), help="Output path for auto-generated XHS context.")
     parser.add_argument("--xhs-rank-file", default=str(DEFAULT_XHS_RANK_FILE), help="Optional local XHS shooters/assists ranking JSON used while refreshing context.")
     parser.add_argument("--xhs-player-profiles-file", default=str(DEFAULT_XHS_PLAYER_PROFILES_FILE))
-    parser.add_argument("--xhs-player-cache-hours", type=float, default=0.25)
-    parser.add_argument("--no-xhs-player-data", action="store_true", help="Disable XHS player ranking refresh and context")
+    parser.add_argument("--xhs-player-cache-hours", type=float, default=24.0)
+    parser.add_argument("--refresh-xhs-player-data", action="store_true", help="Refresh and attach XHS player rankings during this prediction run. Default is post-match only.")
+    parser.add_argument("--no-xhs-player-data", action="store_true", help="Disable XHS player ranking context entirely")
     parser.add_argument("--no-xhs-context", action="store_true", help="Skip automatic XHS schedule/standings context refresh.")
     venue_group = parser.add_mutually_exclusive_group()
     venue_group.add_argument("--venue-mode", choices=("auto", "neutral", "home"), dest="venue_mode")
@@ -535,6 +536,8 @@ def run_one_match(args: argparse.Namespace, fixture: dict) -> dict:
             str(args.xhs_player_cache_hours),
         ]
     )
+    if args.refresh_xhs_player_data:
+        cmd.append("--refresh-xhs-player-data")
     if args.no_xhs_player_data:
         cmd.append("--no-xhs-player-data")
     if match_context_file:
@@ -699,7 +702,7 @@ def generate_xhs_cards(args: argparse.Namespace, run_dirs: list[str]) -> dict | 
         return {"raw_stdout": completed.stdout, "command": cmd}
 
 
-def refresh_xhs_context(args: argparse.Namespace) -> dict | None:
+def refresh_xhs_context(args: argparse.Namespace, xhs_player_result: dict | None = None) -> dict | None:
     if args.no_xhs_context or args.manual_context_file:
         return None
     out_path = Path(args.xhs_context_file)
@@ -710,10 +713,12 @@ def refresh_xhs_context(args: argparse.Namespace) -> dict | None:
         args.xhs_schedule_url,
         "--out",
         str(out_path),
-        "--rank-file",
-        args.xhs_rank_file,
         "--pretty",
     ]
+    if xhs_player_result and xhs_player_result.get("applied"):
+        cmd.extend(["--rank-file", args.xhs_rank_file])
+    else:
+        cmd.append("--no-rank-data")
     completed = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if completed.returncode != 0:
         print(completed.stderr.strip() or completed.stdout.strip() or "XHS context refresh failed", file=sys.stderr)
@@ -730,6 +735,13 @@ def refresh_xhs_context(args: argparse.Namespace) -> dict | None:
 def refresh_xhs_player_data(args: argparse.Namespace) -> dict:
     if args.no_xhs_player_data:
         return {"status": "disabled", "applied": False}
+    if not args.refresh_xhs_player_data:
+        return xhs_player_data.cached_player_data_status(
+            Path(args.xhs_rank_file),
+            Path(args.xhs_player_profiles_file),
+            max_age_hours=args.xhs_player_cache_hours,
+            prediction_date=args.date,
+        )
     return xhs_player_data.refresh_player_data(
         Path(args.xhs_rank_file),
         Path(args.xhs_player_profiles_file),
@@ -793,7 +805,7 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     fotmob_xg_result = refresh_fotmob_xg_shadow(args)
     xhs_player_result = refresh_xhs_player_data(args)
-    xhs_context_result = refresh_xhs_context(args)
+    xhs_context_result = refresh_xhs_context(args, xhs_player_result)
 
     source, fixtures = load_fixtures(args, xhs_context_result)
     fixtures = filter_fixture_id(fixtures, args.fixture_id)

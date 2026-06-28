@@ -19,6 +19,7 @@ import worldcup_predictor as predictor
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ONE_CLICK = SCRIPT_DIR / "one_click_predict.py"
+XHS_CONTEXT = SCRIPT_DIR / "today_context.latest.json"
 
 
 def parse_args() -> argparse.Namespace:
@@ -41,7 +42,31 @@ def target_date(value: str | None) -> str:
     return (date.today() + timedelta(days=1)).isoformat()
 
 
+def load_xhs_fixtures(day: str, path: Path | None = None) -> list[dict]:
+    path = path or XHS_CONTEXT
+    if not path.exists():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    fixtures = payload.get("fixtures") if isinstance(payload, dict) else None
+    if not isinstance(fixtures, list):
+        return []
+    return [
+        dict(fixture)
+        for fixture in fixtures
+        if isinstance(fixture, dict)
+        and fixture.get("date") == day
+        and fixture.get("home")
+        and fixture.get("away")
+    ]
+
+
 def load_fixtures(day: str) -> list[dict]:
+    xhs_fixtures = load_xhs_fixtures(day)
+    if xhs_fixtures:
+        return xhs_fixtures
     data = predictor.load_elo_data(cache_hours=1)
     return [fixture for fixture in data["fixtures"] if fixture.get("date") == day]
 

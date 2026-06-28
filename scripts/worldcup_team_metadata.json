@@ -8,7 +8,7 @@
     {"code": "BE", "english_name": "Belgium", "chinese_name": "比利时", "news_search_name": "Belgium", "aliases": ["belgium", "比利时"]},
     {"code": "BR", "english_name": "Brazil", "chinese_name": "巴西", "news_search_name": "Brazil", "aliases": ["brazil", "巴西"]},
     {"code": "CA", "english_name": "Canada", "chinese_name": "加拿大", "news_search_name": "Canada", "aliases": ["canada", "加拿大"]},
-    {"code": "CD", "english_name": "DR Congo", "chinese_name": "刚果民主共和国", "news_search_name": "DR Congo", "aliases": ["dr congo", "congo dr", "drc", "democratic republic of congo", "刚果民主共和国", "民主刚果"]},
+    {"code": "CD", "english_name": "DR Congo", "chinese_name": "刚果民主共和国", "news_search_name": "DR Congo", "aliases": ["dr congo", "congo dr", "drc", "democratic republic of congo", "刚果民主共和国", "民主刚果", "刚果（金）", "刚果(金)"]},
     {"code": "CH", "english_name": "Switzerland", "chinese_name": "瑞士", "news_search_name": "Switzerland", "aliases": ["switzerland", "swiss", "瑞士"]},
     {"code": "CI", "english_name": "Ivory Coast", "chinese_name": "科特迪瓦", "news_search_name": "Ivory Coast", "aliases": ["ivory coast", "cote d'ivoire", "côte d'ivoire", "科特迪瓦"]},
     {"code": "CO", "english_name": "Colombia", "chinese_name": "哥伦比亚", "news_search_name": "Colombia", "aliases": ["colombia", "哥伦比亚"]},

@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_RANK_FILE = SCRIPT_DIR / "xhs_shooters.latest.json"
 DEFAULT_PROFILES_FILE = SCRIPT_DIR / "xhs_worldcup_players.latest.json"
 FIXTURES_URL = "https://www.xiaohongshu.com/worldcup26/fixtures?wcup_tab=scorers"
+POSTMATCH_REFRESH_TRIGGER = "postmatch_all_target_fixtures_completed"
 
 
 def parse_timestamp(value: object) -> datetime | None:
@@ -35,6 +36,18 @@ def parse_timestamp(value: object) -> datetime | None:
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=timezone.utc)
         return parsed
+    except ValueError:
+        return None
+
+
+def parse_iso_date(value: object) -> date | None:
+    if not value:
+        return None
+    text = str(value).strip()
+    if len(text) >= 10:
+        text = text[:10]
+    try:
+        return date.fromisoformat(text)
     except ValueError:
         return None
 
@@ -155,7 +168,7 @@ def _extract_rankings(timeout_seconds: float, health: dict) -> tuple[list[dict],
         health["browser_ready"] = bool(started.get("cdpReady") and started.get("cdpHttp"))
         if not health["browser_ready"]:
             raise RuntimeError("OpenClaw browser profile started but CDP is not ready")
-    _run_openclaw(["open", FIXTURES_URL], timeout_seconds)
+    _run_openclaw(["navigate", FIXTURES_URL], timeout_seconds)
     _run_openclaw(["wait", "--time", "2000"], timeout_seconds)
     scorers_result = _run_openclaw(["evaluate", "--fn", _encoded_function(RANK_EXTRACTOR)], timeout_seconds).get("result")
     if not isinstance(scorers_result, list) or not scorers_result:
@@ -227,6 +240,7 @@ def refresh_player_data(
     cache_hours: float = 0.25,
     force: bool = False,
     timeout_seconds: float = 60.0,
+    postmatch_meta: dict | None = None,
 ) -> dict:
     age = cache_age_hours(rank_file)
     cached = load_json(rank_file)
@@ -254,6 +268,8 @@ def refresh_player_data(
             "shooters": scorers,
             "assists": assists,
         }
+        if postmatch_meta:
+            rank_payload["postmatch_metadata"] = dict(postmatch_meta)
         profiles_payload = _merge_profiles(load_json(profiles_file), scorers, assists, fetched_at)
         atomic_write_json(rank_file, rank_payload)
         atomic_write_json(profiles_file, profiles_payload)
@@ -284,6 +300,128 @@ def refresh_player_data(
             "degraded_reason": "Live XHS player refresh failed; stale cache was retained for audit only and was not attached to match context.",
             "error": f"{type(exc).__name__}: {exc}",
         }
+
+
+def cached_player_data_status(
+    rank_file: Path = DEFAULT_RANK_FILE,
+    profiles_file: Path = DEFAULT_PROFILES_FILE,
+    max_age_hours: float | None = 24.0,
+    prediction_date: str | None = None,
+    allow_same_day_postmatch_cache: bool = False,
+) -> dict:
+    """Return an auditable cache-only status without touching OpenClaw.
+
+    A rank file is only trusted as postmatch_cache when it carries a
+    ``postmatch_metadata`` block with ``applied: true``, ``target_date``,
+    and the expected postmatch trigger.  Files that have shooters/assists
+    but no postmatch provenance record are classified as untrusted to
+    prevent a pre-match or ad-hoc refresh from masquerading as a postmatch
+    cache.  When a prediction date is provided, same-day or future
+    postmatch caches are rejected by default so final ranking data cannot
+    leak into pre-match xG/Elo adjustments.
+    """
+    age = cache_age_hours(rank_file)
+    cached = load_json(rank_file)
+    cache_available = bool(cached.get("shooters") or cached.get("assists"))
+    postmatch_meta = cached.get("postmatch_metadata")
+    has_postmatch_provenance = (
+        isinstance(postmatch_meta, dict)
+        and postmatch_meta.get("applied") is True
+        and bool(postmatch_meta.get("target_date"))
+        and postmatch_meta.get("trigger") == POSTMATCH_REFRESH_TRIGGER
+    )
+
+    if cache_available and has_postmatch_provenance:
+        result = {
+            "status": "postmatch_cache",
+            "applied": True,
+            "cache_available": True,
+            "cache_age_hours": round(age, 3) if age is not None else None,
+            "shooters_count": len(cached.get("shooters") or []),
+            "assists_count": len(cached.get("assists") or []),
+            "rank_file": str(rank_file.resolve()),
+            "profiles_file": str(profiles_file.resolve()),
+            "source": cached.get("source"),
+            "updated_at": cached.get("updated_at") or cached.get("fetched_at"),
+            "postmatch_target_date": postmatch_meta.get("target_date"),
+            "postmatch_trigger": postmatch_meta.get("trigger"),
+            "mode": "cache_only",
+            "refresh_policy": "postmatch_only",
+        }
+        if prediction_date:
+            target_day = parse_iso_date(postmatch_meta.get("target_date"))
+            prediction_day = parse_iso_date(prediction_date)
+            if target_day is None or prediction_day is None:
+                result.update(
+                    {
+                        "status": "postmatch_cache_date_unverified",
+                        "applied": False,
+                        "prediction_date": prediction_date,
+                        "rejection_reason": "postmatch cache date could not be compared to prediction_date",
+                    }
+                )
+            elif target_day > prediction_day or (target_day == prediction_day and not allow_same_day_postmatch_cache):
+                result.update(
+                    {
+                        "status": "postmatch_cache_date_conflict",
+                        "applied": False,
+                        "prediction_date": prediction_date,
+                        "allow_same_day_postmatch_cache": allow_same_day_postmatch_cache,
+                        "rejection_reason": (
+                            "postmatch cache target_date is not earlier than prediction_date; "
+                            "refusing to attach scorer/assist rankings to prediction context"
+                        ),
+                    }
+                )
+        if result.get("applied") and max_age_hours is not None and age is not None and age > max(0.0, max_age_hours):
+            result.update(
+                {
+                    "status": "stale_postmatch_cache",
+                    "applied": False,
+                    "stale_after_hours": max_age_hours,
+                }
+            )
+    elif cache_available:
+        if isinstance(postmatch_meta, dict) and postmatch_meta.get("applied"):
+            missing = []
+            if not postmatch_meta.get("target_date"):
+                missing.append("missing target_date")
+            if postmatch_meta.get("trigger") != POSTMATCH_REFRESH_TRIGGER:
+                missing.append(f"unexpected trigger {postmatch_meta.get('trigger')!r}")
+            rejection_reason = "postmatch_metadata incomplete: " + ", ".join(missing)
+        else:
+            rejection_reason = "rank file exists but lacks postmatch_metadata.applied provenance record"
+        result = {
+            "status": "untrusted_cache_no_postmatch_provenance",
+            "applied": False,
+            "cache_available": True,
+            "cache_age_hours": round(age, 3) if age is not None else None,
+            "shooters_count": len(cached.get("shooters") or []),
+            "assists_count": len(cached.get("assists") or []),
+            "rank_file": str(rank_file.resolve()),
+            "profiles_file": str(profiles_file.resolve()),
+            "source": cached.get("source"),
+            "updated_at": cached.get("updated_at") or cached.get("fetched_at"),
+            "mode": "cache_only",
+            "refresh_policy": "postmatch_only",
+            "rejection_reason": rejection_reason,
+        }
+    else:
+        result = {
+            "status": "missing_postmatch_cache",
+            "applied": False,
+            "cache_available": False,
+            "cache_age_hours": round(age, 3) if age is not None else None,
+            "shooters_count": len(cached.get("shooters") or []),
+            "assists_count": len(cached.get("assists") or []),
+            "rank_file": str(rank_file.resolve()),
+            "profiles_file": str(profiles_file.resolve()),
+            "source": cached.get("source"),
+            "updated_at": cached.get("updated_at") or cached.get("fetched_at"),
+            "mode": "cache_only",
+            "refresh_policy": "postmatch_only",
+        }
+    return result
 
 
 def _team_candidates(value: str, metadata: dict) -> set[str]:

@@ -38,6 +38,8 @@ class ContextSignalsIdentityTests(unittest.TestCase):
             "playstyle_evidence_present",
             "playstyle_signal",
             "tactical_matchup_adjustment",
+            "climate_adaptation_adjustment",
+            "underdog_control_adjustment",
             "recent_xg_matchup",
             "recent_xg_blend_weight",
             "blend_recent_xg",
